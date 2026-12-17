@@ -21,6 +21,18 @@
          unchanged from Phase 2). -->
     <div id="quickActions" class="quick-actions"></div>
     <div id="composer" class="composer">
+      <div id="inboxActions" hidden>
+        <div class="reply-controls">
+          <button type="button" id="btnMic" class="btn" aria-pressed="false" aria-label="Start dictation" title="Dictate instructions">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/>
+            </svg>
+          </button>
+          <button type="button" id="btnReplyAi" class="btn" title="Open a reply for review in Outlook">Reply with AI</button>
+          <button type="button" id="btnReplyAllAi" class="btn" title="Open a reply to all for review in Outlook">Reply All with AI</button>
+        </div>
+        <div id="inboxStatus" role="status" aria-live="polite"></div>
+      </div>
       <textarea id="composerInput"
                 class="composer-input"
                 rows="2"

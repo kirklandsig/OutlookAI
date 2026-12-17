@@ -38,6 +38,12 @@
   var $ctxRecipients = document.getElementById('ctxRecipients');
   var $ctxThread = document.getElementById('ctxThread');
   var $quickActions = document.getElementById('quickActions');
+  var $actions = document.getElementById('inboxActions');
+  var $mic = document.getElementById('btnMic');
+  var $reply = document.getElementById('btnReplyAi');
+  var $replyAll = document.getElementById('btnReplyAllAi');
+  var $status = document.getElementById('inboxStatus');
+  var canReply = false;
 
   // -- Bridge to host ----------------------------------------------
   function postToHost(obj) {
@@ -578,6 +584,27 @@
       scrollToBottom();
     },
 
+    enableInboxActions: function() {
+      $actions.hidden = false;
+      $input.placeholder = 'Ask a question or dictate reply instructions…';
+      $reply.disabled = $replyAll.disabled = !canReply;
+    },
+
+    inboxStatus: function(state, message, words) {
+      var listening = state === 'recording';
+      var busy = state === 'busy';
+      if (words) $input.value = ($input.value.trim() + ' ' + words).trim();
+      if (state === 'done') $input.value = '';
+      $status.textContent = message;
+      $mic.setAttribute('aria-pressed', String(listening));
+      $mic.title = listening ? 'Stop dictation' : 'Start dictation';
+      $mic.setAttribute('aria-label', $mic.title);
+      window.outlookai.setComposerEnabled(!listening && !busy, busy);
+      $btnClear.disabled = listening || busy;
+      $mic.disabled = busy;
+      $reply.disabled = $replyAll.disabled = busy || !canReply;
+    },
+
     setComposerEnabled: function(enabled, isStopVisible) {
       $input.disabled = !enabled;
       $btnSend.disabled = !enabled;
@@ -585,6 +612,10 @@
       $btnStop.hidden = !isStopVisible;
       $btnClear.disabled = !enabled && !isStopVisible;
       $btnCopy.disabled = false; // always allow copy
+      if (!$actions.hidden) {
+        $mic.disabled = !enabled;
+        $reply.disabled = $replyAll.disabled = !enabled || !canReply;
+      }
       if (enabled) $input.focus();
     },
 
@@ -624,6 +655,8 @@
       //   Compose shape:  { subject, recipients, thread }
       // Disambiguate by checking for ctx.folder.
       if (ctx.folder !== undefined) {
+        canReply = !!ctx.selection && ctx.selection.count === 1;
+        $reply.disabled = $replyAll.disabled = $mic.disabled || !canReply;
         var unread = (ctx.unread_count != null) ? (' (' + ctx.unread_count + ' unread)') : '';
         $ctxSubject.textContent = 'In: ' + ctx.folder + unread;
         if (ctx.selection && ctx.selection.count > 0) {
@@ -670,6 +703,7 @@
         btn.textContent = chip.label;
         btn.title = chip.prompt;
         btn.addEventListener('click', function() {
+          if ($input.disabled) return;
           $input.value = chip.prompt;
           if (autoSubmit) {
             sendInput();
@@ -756,6 +790,14 @@
     });
   }
 
+  function inboxAction(type) {
+    $mic.disabled = $reply.disabled = $replyAll.disabled = true;
+    $input.disabled = $btnSend.disabled = true;
+    postToHost({ type: type, payload: { text: $input.value.trim() } });
+  }
+  $mic.addEventListener('click', function() { inboxAction('dictate'); });
+  $reply.addEventListener('click', function() { inboxAction('replyAi'); });
+  $replyAll.addEventListener('click', function() { inboxAction('replyAllAi'); });
   $btnSend.addEventListener('click', sendInput);
   $btnStop.addEventListener('click', function() {
     postToHost({ type: 'stop' });

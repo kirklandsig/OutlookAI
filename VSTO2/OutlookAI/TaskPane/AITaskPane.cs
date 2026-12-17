@@ -34,6 +34,7 @@ namespace OutlookAI.TaskPane
         private CancellationTokenSource _activeCts;
         private Button _btnCancel;
         private Label _lblToolStrip;
+        private ToolTip _statusTip;
         private readonly List<string> _toolStripLines = new List<string>();
 
         // Phase 2 (Task 34) additions
@@ -50,6 +51,9 @@ namespace OutlookAI.TaskPane
                 InitializeComponent();
                 TraceLog.Write("InitializeComponent done", "AITaskPane");
                 BuildPhase2Controls();
+                if (components == null) components = new System.ComponentModel.Container();
+                _statusTip = new ToolTip(components) { AutoPopDelay = 20000 };
+                lblStatus.AutoEllipsis = true;
                 TraceLog.Write("BuildPhase2Controls done", "AITaskPane");
                 tabControl.Selected += (s, e) =>
                     TraceLog.Write("TabControl Selected: " + (e.TabPage?.Text ?? "<null>"), "AITaskPane");
@@ -207,7 +211,7 @@ namespace OutlookAI.TaskPane
         }
 
         // -------------------------------------------------------------------
-        // Voice capture (mic) — streams raw 16-kHz / 16-bit / mono PCM into
+        // Voice capture (mic) — streams raw 24-kHz / 16-bit / mono PCM into
         // a MemoryStream, then hands that stream to RealtimeVoiceService.
         // No more on-disk WAV; no more REST POST to /v1/audio/transcriptions.
         // -------------------------------------------------------------------
@@ -233,7 +237,7 @@ namespace OutlookAI.TaskPane
 
                 _waveIn = new WaveInEvent
                 {
-                    WaveFormat = new WaveFormat(16000, 16, 1) // matches Realtime input_audio_format=pcm16
+                    WaveFormat = new WaveFormat(RealtimeVoiceService.SampleRate, 16, 1)
                 };
                 _waveIn.DataAvailable += WaveIn_DataAvailable;
                 _waveIn.RecordingStopped += WaveIn_RecordingStopped;
@@ -305,7 +309,7 @@ namespace OutlookAI.TaskPane
 
                 ShowStatus("Transcribing...", false);
 
-                if (pcmBytes.Length < 32000) // ~1s of 16-kHz mono PCM
+                if (pcmBytes.Length < 2 * RealtimeVoiceService.SampleRate) // One second of mono PCM16
                 {
                     ShowStatus("Recording too short. Please try again.", true);
                     return;
@@ -698,8 +702,7 @@ namespace OutlookAI.TaskPane
                     var currentItem = inspector.CurrentItem;
                     if (currentItem is Outlook.MailItem mail)
                     {
-                        string existingBody = mail.Body ?? "";
-                        mail.Body = text + "\n\n" + existingBody;
+                        InboxCopilot.InboxCopilotController.InsertAtStart(inspector.WordEditor, text);
                         return true;
                     }
                 }
@@ -742,6 +745,7 @@ namespace OutlookAI.TaskPane
         private void ShowStatus(string message, bool isError)
         {
             lblStatus.Text = message;
+            _statusTip.SetToolTip(lblStatus, message);
             lblStatus.ForeColor = isError ? Color.DarkRed : Color.DarkGreen;
             lblStatus.Visible = true;
         }

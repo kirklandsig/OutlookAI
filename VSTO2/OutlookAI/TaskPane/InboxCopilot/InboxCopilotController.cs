@@ -22,7 +22,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
     /// of an Inspector. Builds a fresh system prompt + quick-action
     /// chip set on every selection change and on every turn.
     /// </summary>
-    public sealed class InboxCopilotController : IDisposable
+    public sealed partial class InboxCopilotController : IDisposable
     {
         private readonly Control _hostContainer;
         private readonly CodexChatService _chat;
@@ -59,6 +59,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 _exportBridge = new ExportBridge(_surface, CreateExportPathPolicy(), RunScript);
             }
             Config.AiSettingsChanged += OnAiSettingsChanged;
+            _hostContainer.VisibleChanged += OnVisibilityChanged;
         }
 
         // Settings switched model or refreshed the catalog: offer what the model
@@ -131,12 +132,17 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             try
             {
+                if (e.Source != "https://" + WebView2Bootstrap.VirtualHost + "/index.html") return;
                 var json = e.TryGetWebMessageAsString();
-                TraceLog.Write("WebMessageReceived: " + (json?.Length > 80 ? json.Substring(0, 80) + "..." : json), "InboxCopilot");
                 if (string.IsNullOrEmpty(json)) return;
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "dictate" || type == "replyAi" || type == "replyAllAi")
+                {
+                    _ = RunInboxActionAsync(type, (string)payload?["text"] ?? "");
+                    return;
+                }
                 _ = HandleHostMessageAsync(type, payload);
             }
             catch (Exception ex)
@@ -191,6 +197,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             TraceLog.Write("OnWebViewReady entered", "InboxCopilot");
             _isReady = true;
+            _ = RunScript("outlookai.enableInboxActions();");
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushContextStripAndChips();
@@ -273,7 +280,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private async Task StartTurnAsync(string userText, string reasoningOverride)
         {
             TraceLog.Write(">> StartTurnAsync inFlight=" + _turnInFlight + " ready=" + _isReady, "InboxCopilot");
-            if (_turnInFlight || string.IsNullOrWhiteSpace(userText) || !_isReady)
+            if (_turnInFlight || _recording != null || string.IsNullOrWhiteSpace(userText) || !_isReady)
             {
                 TraceLog.Write("StartTurnAsync aborted (gate)", "InboxCopilot");
                 return;
@@ -388,6 +395,9 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            _hostContainer.VisibleChanged -= OnVisibilityChanged;
+            CancelRecording();
+            _limit.Dispose();
             Config.AiSettingsChanged -= OnAiSettingsChanged;
             try { _activeCts?.Cancel(); } catch { }
             try

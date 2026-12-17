@@ -610,6 +610,14 @@ html, body {
 .btn-ghost:hover:not(:disabled) { background: var(--tool-bg); }
 
 /* ---- Scrollbar styling (subtle) ---- */
+.reply-controls { display: flex; gap: 5px; flex-wrap: wrap; }
+.reply-controls .btn { color: var(--accent); padding: 5px 7px; font-weight: 600; flex: 1 1 auto; }
+#btnMic { display: grid; place-items: center; flex: 0 0 32px; }
+#btnMic[aria-pressed="true"] { background: var(--tool-err); border-color: var(--tool-err); color: var(--panel); }
+#btnMic[aria-pressed="true"] svg { display: none; }
+#btnMic[aria-pressed="true"]::before { content: ""; width: 10px; height: 10px; background: currentColor; border-radius: 2px; }
+#inboxStatus:not(:empty) { margin-top: 5px; overflow-wrap: anywhere; font-size: 12px; color: var(--text-muted); max-height: 85px; overflow-y: auto; }
+
 .messages::-webkit-scrollbar { width: 10px; }
 .messages::-webkit-scrollbar-thumb {
   background: var(--border);

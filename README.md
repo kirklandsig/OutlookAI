@@ -117,12 +117,29 @@ By design there is no `send`, `delete`, `move-to-deleted`, or
 permanent-mutation tool. The admin password gates which write tools, if any,
 the model can call.
 
-### 🎙 Voice
+### 🎙 Dictation and native replies
 
-The mic button opens a Realtime WebSocket at
-`wss://api.openai.com/v1/realtime?model=gpt-realtime-1.5` using the same OAuth
-token. Transcription lands back in the prompt textbox. No separate Whisper
-API key.
+In Inbox Copilot, select a received email. Type instructions or press the
+microphone and speak. Press the stop square to edit the transcript, or click
+**Reply with AI** or **Reply All with AI** while recording to stop and draft
+in one action. Inbox recording stops after two minutes. Hiding the pane
+while recording discards the audio.
+
+You can give instructions in French for a message written in English. The
+assistant follows the language of the latest incoming message unless you
+request another language. Outlook handles the recipients, signature and
+quoted thread. Review the reply in the new Outlook window and press Send
+yourself. If an inline reply is already open, pop it out or finish it first.
+
+These buttons work with the model's mailbox write tools disabled. The reply
+request includes the sender's display name, subject, up to 24,000 characters
+of message text and your instructions. It has no tools. The separate
+**Draft a reply** suggestion still produces a chat response.
+
+Both microphones send audio to OpenAI via
+`wss://api.openai.com/v1/realtime?intent=transcription` using the existing
+OAuth sign-in. The session uses 24 kHz mono PCM16 and
+`gpt-4o-mini-transcribe`. No separate Whisper API key is required.
 
 ### ⚙️ Settings
 
@@ -370,7 +387,7 @@ require a separate Office.js add-in; that is on the long-term roadmap.
 
 For text, whatever the admin picks in Settings from the models ChatGPT offers
 your account (the default is the catalog's top model; `gpt-6-astra` as of
-September 2026). Voice uses `gpt-realtime-1.5`. Settings → **Update Models**
+September 2026). Voice uses `gpt-4o-mini-transcribe`. Settings → **Update Models**
 refreshes the list.
 
 ### Where does my data go?
