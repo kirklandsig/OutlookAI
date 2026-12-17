@@ -574,7 +574,12 @@ namespace OutlookAI.Services
 
         private static StoredTokens ParseStoredJson(string json)
         {
-            var obj = JObject.Parse(json);
+            // Preserve ISO offsets. Converting a Json.NET Date token back to a
+            // string can swap the month and day on a French Windows profile.
+            JObject obj;
+            using (var reader = new Newtonsoft.Json.JsonTextReader(new StringReader(json))
+                { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })
+                obj = JObject.Load(reader);
             var tokens = obj["tokens"] as JObject ?? obj;
             return new StoredTokens
             {
@@ -591,7 +596,8 @@ namespace OutlookAI.Services
         private static DateTimeOffset? TryParseDate(string raw)
         {
             DateTimeOffset parsed;
-            return DateTimeOffset.TryParse(raw, out parsed) ? parsed : (DateTimeOffset?)null;
+            return DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out parsed) ? parsed : (DateTimeOffset?)null;
         }
 
         private void PersistTokens(StoredTokens tokens)
