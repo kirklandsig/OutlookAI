@@ -557,6 +557,7 @@ footer { flex: none; margin-top: auto; padding: 10px 14px 14px; }
 .composer-input::placeholder { color: var(--text-faint); }
 .composer-controls, .reply-controls { display: flex; align-items: center; gap: 6px; }
 .reply-controls { margin-bottom: 9px; }
+.msg-assistant .insert-reply { margin-top: 10px; color: var(--accent); }
 .btn, .icon-btn, .reasoning-select {
   display: inline-flex; justify-content: center; align-items: center; gap: 6px;
   color: var(--text); border-radius: 6px; border: 1px solid var(--border); cursor: pointer;

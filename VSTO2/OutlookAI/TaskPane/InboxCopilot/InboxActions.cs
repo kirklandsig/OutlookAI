@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,10 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private readonly object _audioLock = new object();
         private readonly System.Windows.Forms.Timer _limit = new System.Windows.Forms.Timer { Interval = 120000 };
         private string _recordingSelection;
+        private object _recordingDraft;
+        // Only allow insertion of a completed response for the same selected email.
+        private readonly Dictionary<string, (string Key, string Text)> _chatReplies =
+            new Dictionary<string, (string, string)>();
 
         private string SelectionKey()
         {
@@ -63,6 +68,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
             _limit.Tick -= OnLimit;
             var recorder = _recording;
             _recording = null;
+            _recordingDraft = null;
             if (recorder != null)
             {
                 recorder.DataAvailable -= OnSamples;
@@ -92,6 +98,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 if (dictate && _recording == null)
                 {
                     _recordingSelection = SelectionKey();
+                    _recordingDraft = _explorer.ActiveInlineResponse;
                     _audio = new MemoryStream();
                     _recording = new WaveInEvent {
                         WaveFormat = new WaveFormat(RealtimeVoiceService.SampleRate, 16, 1),
@@ -107,8 +114,10 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 }
 
                 string key = dictate ? null : SelectionKey();
+                object inline = dictate ? null : _explorer.ActiveInlineResponse;
                 if (_recording != null)
                 {
+                    bool sameDraft = ReferenceEquals(_recordingDraft, inline);
                     _recording.StopRecording();
                     byte[] bytes;
                     lock (_audioLock) bytes = _audio.ToArray();
@@ -124,14 +133,16 @@ namespace OutlookAI.TaskPane.InboxCopilot
                     instructions = (instructions.Trim() + " " + words).Trim();
                     await StatusAsync(dictate ? "idle" : "busy", dictate ? "Dictation ready." : "Preparing reply…", words);
                     if (dictate) return;
-                    if (_recordingSelection != key)
+                    if (_recordingSelection != key || !sameDraft)
                         throw new InvalidOperationException("Selection changed. Check the message and click Reply again.");
                 }
 
                 if (key == null || key != SelectionKey())
                     throw new InvalidOperationException("Select one received email to reply.");
-                if (_explorer.ActiveInlineResponse != null)
-                    throw new InvalidOperationException("Finish or pop out your current reply first.");
+                EnsureTarget(key, inline);
+                // An already addressed draft owns its recipient list, including any manual edits.
+                if (inline is Outlook.MailItem existing)
+                    all = existing.Recipients.Count > 1;
                 var original = (Outlook.MailItem)_explorer.Selection[1];
                 string body = original.Body ?? "";
                 if (body.Length > 24000)
@@ -146,15 +157,10 @@ namespace OutlookAI.TaskPane.InboxCopilot
 
                 await Globals.ThisAddIn.OutlookMarshaller.RunAsync(() =>
                 {
-                    if (_isDisposed || !_hostContainer.Visible || key != SelectionKey() ||
-                        _explorer.ActiveInlineResponse != null)
-                        throw new InvalidOperationException("Selection changed. No reply opened.");
-                    // Let Outlook choose the account, recipients, conversation and signature.
-                    var draft = all ? original.ReplyAll() : original.Reply();
-                    draft.Display(false);
-                    InsertAtStart(draft.GetInspector.WordEditor, answer);
+                    ct.ThrowIfCancellationRequested();
+                    WriteReply(key, inline, all, answer);
                 }, ct);
-                await StatusAsync("done", "Reply opened for review. Nothing sent.");
+                await StatusAsync("done", ReplyStatus(inline));
             }
             catch (OperationCanceledException)
             {
@@ -172,6 +178,53 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 _turnInFlight = false;
                 _inboxAction = false;
             }
+        }
+
+        private static string ReplyStatus(object inline) => inline == null
+            ? "Reply opened for review. Nothing sent."
+            : "Inserted in your reply. Recipients unchanged. Nothing sent.";
+
+        private void InsertChatReply(string id)
+        {
+            if (_turnInFlight || _recording != null || _isDisposed || !_hostContainer.Visible) return;
+            if (id == null || !_chatReplies.TryGetValue(id, out var reply)) return;
+            try
+            {
+                var inline = _explorer.ActiveInlineResponse;
+                WriteReply(reply.Key, inline, false, reply.Text);
+                _chatReplies.Remove(id);
+                _ = RunScript("outlookai.replyInserted(" + JsString(id) + ");");
+                _ = StatusAsync("idle", ReplyStatus(inline));
+            }
+            catch (Exception ex) { _ = StatusAsync("idle", ex.Message); }
+        }
+
+        internal static bool SameReplyTarget(string key, string currentKey, object draft, object currentDraft)
+            => !string.IsNullOrEmpty(key) && key == currentKey && ReferenceEquals(draft, currentDraft);
+
+        private void EnsureTarget(string key, object inline)
+        {
+            if (_isDisposed || !_hostContainer.Visible ||
+                !SameReplyTarget(key, SelectionKey(), inline, _explorer.ActiveInlineResponse))
+                throw new InvalidOperationException("The message or draft changed. Nothing inserted. Check your selection.");
+        }
+
+        private void WriteReply(string key, object inline, bool all, string text)
+        {
+            EnsureTarget(key, inline);
+            if (inline != null)
+            {
+                var editor = _explorer.ActiveInlineResponseWordEditor;
+                if (!(inline is Outlook.MailItem mail) || mail.Sent || editor == null)
+                    throw new InvalidOperationException("The reply editor is not ready. Click in the reply and try again.");
+                InsertAtStart(editor, text);
+                return;
+            }
+
+            var original = (Outlook.MailItem)_explorer.Selection[1];
+            var draft = all ? original.ReplyAll() : original.Reply();
+            draft.Display(false);
+            InsertAtStart(draft.GetInspector.WordEditor, text);
         }
 
         internal static void InsertAtStart(dynamic document, string text)

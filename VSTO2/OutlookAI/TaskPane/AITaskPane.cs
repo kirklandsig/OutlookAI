@@ -107,7 +107,7 @@ namespace OutlookAI.TaskPane
                     {
                         _conversationStore = new ConversationStore();
                         _chatController = new ChatController(
-                            tabChat, ChatService, _toolHost, _surface, _conversationStore);
+                            tabChat, ChatService, _toolHost, _surface, _conversationStore, InsertEmailBody);
                         TraceLog.Write("ChatController constructed; firing InitializeAsync (fire-and-forget)", "AITaskPane");
                         var initTask = _chatController.InitializeAsync();
                         // Observe the fire-and-forget so exceptions don't get
@@ -756,11 +756,11 @@ namespace OutlookAI.TaskPane
         {
             try
             {
-                var inspector = Globals.ThisAddIn.Application.ActiveInspector();
+                var inspector = _inspector;
                 if (inspector != null)
                 {
                     var currentItem = inspector.CurrentItem;
-                    if (currentItem is Outlook.MailItem mail)
+                    if (currentItem is Outlook.MailItem mail && !mail.Sent)
                     {
                         InboxCopilot.InboxCopilotController.InsertAtStart(inspector.WordEditor, text);
                         return true;

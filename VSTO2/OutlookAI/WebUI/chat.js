@@ -448,8 +448,27 @@
       entry.container.classList.remove('is-streaming');
       if (opts.stopped) entry.container.classList.add('msg-stopped');
       if (opts.error) entry.container.classList.add('msg-error');
+      if (opts.canInsert && !opts.error && !opts.stopped && !entry.insertButton) {
+        var insert = elt('button', 'btn insert-reply');
+        insert.type = 'button';
+        insert.textContent = $actions.hidden ? 'Insert into message' : 'Insert into reply';
+        insert.title = $actions.hidden ? 'Insert above your draft' :
+          'Insert in the open reply or open a reply to the original sender';
+        insert.addEventListener('click', function() {
+          if (!$input.disabled) postToHost({ type: 'insertReply', payload: { id: id } });
+        });
+        entry.insertButton = insert;
+        entry.container.appendChild(insert);
+      }
       resetExportButton(id);
       scrollToBottom();
+    },
+
+    replyInserted: function(id) {
+      var entry = assistantMessages[id];
+      if (!entry || !entry.insertButton) return;
+      entry.insertButton.disabled = true;
+      entry.insertButton.textContent = 'Inserted';
     },
 
     // Compact "working on it" status line. Replaces the previous verbose
@@ -664,6 +683,11 @@
       // Disambiguate by checking for ctx.folder.
       if (ctx.folder !== undefined) {
         canReply = !!ctx.selection && ctx.selection.count === 1;
+        $replyAll.hidden = !!ctx.inlineReply;
+        $reply.querySelector('span').textContent = ctx.inlineReply ? 'Draft in current reply' : 'Reply with AI';
+        $reply.title = ctx.inlineReply ? 'Insert above your text and keep the current recipients' :
+          'Open a reply for review in Outlook';
+        $title.textContent = ctx.inlineReply ? 'Reply assistant' : 'Inbox assistant';
         $reply.disabled = $replyAll.disabled = $mic.disabled || !canReply;
         var unread = (ctx.unread_count != null) ? (' (' + ctx.unread_count + ' unread)') : '';
         $ctxSubject.textContent = ctx.folder + unread;
@@ -723,6 +747,10 @@
         btn.title = chip.prompt;
         btn.addEventListener('click', function() {
           if ($input.disabled) return;
+          if (chip.action === 'replyAi' && !$actions.hidden && canReply) {
+            inboxAction('replyAi');
+            return;
+          }
           $input.value = chip.prompt;
           if (autoSubmit) {
             sendInput();

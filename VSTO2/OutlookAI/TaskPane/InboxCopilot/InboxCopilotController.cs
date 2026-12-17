@@ -91,6 +91,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange += OnExplorerSelectionChange;
                     _explorer.FolderSwitch += OnExplorerFolderSwitch;
+                    _explorer.InlineResponse += OnInlineResponse;
+                    _explorer.InlineResponseClose += OnInlineResponseClose;
                 }
             }
             catch (Exception ex)
@@ -116,6 +118,16 @@ namespace OutlookAI.TaskPane.InboxCopilot
             _hostContainer.Controls.Add(_fallbackLabel);
         }
 
+        // Outlook raises these events before the Word editor finishes switching.
+        private void OnInlineResponse(object item) => RefreshReplyContext();
+        private void OnInlineResponseClose() => RefreshReplyContext();
+
+        private void RefreshReplyContext()
+        {
+            if (!_isDisposed && _hostContainer.IsHandleCreated)
+                _hostContainer.BeginInvoke(new Action(OnExplorerSelectionChange));
+        }
+
         private void OnExplorerSelectionChange()
         {
             if (_isDisposed || !_isReady) return;
@@ -138,6 +150,11 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "insertReply")
+                {
+                    InsertChatReply((string)payload?["id"]);
+                    return;
+                }
                 if (type == "dictate" || type == "replyAi" || type == "replyAllAi")
                 {
                     _ = RunInboxActionAsync(type, (string)payload?["text"] ?? "");
@@ -175,6 +192,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        _chatReplies.Clear();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;
@@ -245,6 +263,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 catch (Exception ex) { TraceLog.Write("PushContextStrip surface error: " + ex.Message, "InboxCopilot"); }
 
                 var ctx = new JObject(
+                    new JProperty("inlineReply", _explorer?.ActiveInlineResponse != null),
                     new JProperty("folder", folderName),
                     new JProperty("unread_count", unreadCount),
                     new JProperty("total_count", totalCount));
@@ -266,6 +285,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     chipsArr.Add(new JObject(
                         new JProperty("label", c.Label),
+                        new JProperty("action", c.Action),
                         new JProperty("prompt", c.Prompt)));
                 }
                 _ = RunScript("outlookai.setQuickActions(" +
@@ -285,6 +305,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 TraceLog.Write("StartTurnAsync aborted (gate)", "InboxCopilot");
                 return;
             }
+            string replyKey = null;
+            try { replyKey = SelectionKey(); } catch { /* Chat also works without a reply target. */ }
             _turnInFlight = true;
             _activeCts = new CancellationTokenSource();
 
@@ -311,7 +333,12 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _store.Append(ctx.History[i]);
                 }
+                bool canInsert = replyKey != null && result.StopReason == StopReason.Completed &&
+                    !string.IsNullOrWhiteSpace(result.FinalAssistantText);
+                if (canInsert)
+                    _chatReplies[assistantId] = (replyKey, result.FinalAssistantText);
                 var opts = new JObject(
+                    new JProperty("canInsert", canInsert),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +
@@ -406,6 +433,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange -= OnExplorerSelectionChange;
                     _explorer.FolderSwitch -= OnExplorerFolderSwitch;
+                    _explorer.InlineResponse -= OnInlineResponse;
+                    _explorer.InlineResponseClose -= OnInlineResponseClose;
                 }
             }
             catch { }
