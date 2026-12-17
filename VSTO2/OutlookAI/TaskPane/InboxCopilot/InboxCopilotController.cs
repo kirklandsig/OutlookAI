@@ -22,7 +22,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
     /// of an Inspector. Builds a fresh system prompt + quick-action
     /// chip set on every selection change and on every turn.
     /// </summary>
-    public sealed class InboxCopilotController : IDisposable
+    public sealed partial class InboxCopilotController : IDisposable
     {
         private readonly Control _hostContainer;
         private readonly CodexChatService _chat;
@@ -59,6 +59,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 _exportBridge = new ExportBridge(_surface, CreateExportPathPolicy(), RunScript);
             }
             Config.AiSettingsChanged += OnAiSettingsChanged;
+            _hostContainer.VisibleChanged += OnVisibilityChanged;
         }
 
         // Settings switched model or refreshed the catalog: offer what the model
@@ -90,6 +91,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange += OnExplorerSelectionChange;
                     _explorer.FolderSwitch += OnExplorerFolderSwitch;
+                    _explorer.InlineResponse += OnInlineResponse;
+                    _explorer.InlineResponseClose += OnInlineResponseClose;
                 }
             }
             catch (Exception ex)
@@ -115,6 +118,16 @@ namespace OutlookAI.TaskPane.InboxCopilot
             _hostContainer.Controls.Add(_fallbackLabel);
         }
 
+        // Outlook raises these events before the Word editor finishes switching.
+        private void OnInlineResponse(object item) => RefreshReplyContext();
+        private void OnInlineResponseClose() => RefreshReplyContext();
+
+        private void RefreshReplyContext()
+        {
+            if (!_isDisposed && _hostContainer.IsHandleCreated)
+                _hostContainer.BeginInvoke(new Action(OnExplorerSelectionChange));
+        }
+
         private void OnExplorerSelectionChange()
         {
             if (_isDisposed || !_isReady) return;
@@ -131,12 +144,22 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             try
             {
+                if (e.Source != "https://" + WebView2Bootstrap.VirtualHost + "/index.html") return;
                 var json = e.TryGetWebMessageAsString();
-                TraceLog.Write("WebMessageReceived: " + (json?.Length > 80 ? json.Substring(0, 80) + "..." : json), "InboxCopilot");
                 if (string.IsNullOrEmpty(json)) return;
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "insertReply")
+                {
+                    InsertChatReply((string)payload?["id"]);
+                    return;
+                }
+                if (type == "dictate" || type == "replyAi" || type == "replyAllAi")
+                {
+                    _ = RunInboxActionAsync(type, (string)payload?["text"] ?? "");
+                    return;
+                }
                 _ = HandleHostMessageAsync(type, payload);
             }
             catch (Exception ex)
@@ -169,6 +192,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        _chatReplies.Clear();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;
@@ -191,6 +215,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             TraceLog.Write("OnWebViewReady entered", "InboxCopilot");
             _isReady = true;
+            _ = RunScript("outlookai.enableInboxActions();");
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushContextStripAndChips();
@@ -238,6 +263,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 catch (Exception ex) { TraceLog.Write("PushContextStrip surface error: " + ex.Message, "InboxCopilot"); }
 
                 var ctx = new JObject(
+                    new JProperty("inlineReply", _explorer?.ActiveInlineResponse != null),
                     new JProperty("folder", folderName),
                     new JProperty("unread_count", unreadCount),
                     new JProperty("total_count", totalCount));
@@ -259,6 +285,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     chipsArr.Add(new JObject(
                         new JProperty("label", c.Label),
+                        new JProperty("action", c.Action),
                         new JProperty("prompt", c.Prompt)));
                 }
                 _ = RunScript("outlookai.setQuickActions(" +
@@ -273,11 +300,13 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private async Task StartTurnAsync(string userText, string reasoningOverride)
         {
             TraceLog.Write(">> StartTurnAsync inFlight=" + _turnInFlight + " ready=" + _isReady, "InboxCopilot");
-            if (_turnInFlight || string.IsNullOrWhiteSpace(userText) || !_isReady)
+            if (_turnInFlight || _recording != null || string.IsNullOrWhiteSpace(userText) || !_isReady)
             {
                 TraceLog.Write("StartTurnAsync aborted (gate)", "InboxCopilot");
                 return;
             }
+            string replyKey = null;
+            try { replyKey = SelectionKey(); } catch { /* Chat also works without a reply target. */ }
             _turnInFlight = true;
             _activeCts = new CancellationTokenSource();
 
@@ -304,7 +333,12 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _store.Append(ctx.History[i]);
                 }
+                bool canInsert = replyKey != null && result.StopReason == StopReason.Completed &&
+                    !string.IsNullOrWhiteSpace(result.FinalAssistantText);
+                if (canInsert)
+                    _chatReplies[assistantId] = (replyKey, result.FinalAssistantText);
                 var opts = new JObject(
+                    new JProperty("canInsert", canInsert),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +
@@ -388,6 +422,9 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            _hostContainer.VisibleChanged -= OnVisibilityChanged;
+            CancelRecording();
+            _limit.Dispose();
             Config.AiSettingsChanged -= OnAiSettingsChanged;
             try { _activeCts?.Cancel(); } catch { }
             try
@@ -396,6 +433,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange -= OnExplorerSelectionChange;
                     _explorer.FolderSwitch -= OnExplorerFolderSwitch;
+                    _explorer.InlineResponse -= OnInlineResponse;
+                    _explorer.InlineResponseClose -= OnInlineResponseClose;
                 }
             }
             catch { }

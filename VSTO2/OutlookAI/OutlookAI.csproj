@@ -464,6 +464,7 @@
     <Compile Include="TaskPane\InboxCopilot\QuickActionChip.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotPromptBuilder.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotController.cs" />
+    <Compile Include="TaskPane\InboxCopilot\InboxActions.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotPane.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -479,6 +480,7 @@
     </Compile>
     <Compile Include="TaskPane\InboxReports\InboxReportsPromptBuilder.cs" />
     <Compile Include="TaskPane\InboxReports\ReportQuickActionChip.cs" />
+    <Compile Include="OfficeStyle.cs" />
     <Compile Include="ThisAddIn.cs">
       <SubType>Code</SubType>
     </Compile>
