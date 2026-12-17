@@ -480,6 +480,7 @@
     </Compile>
     <Compile Include="TaskPane\InboxReports\InboxReportsPromptBuilder.cs" />
     <Compile Include="TaskPane\InboxReports\ReportQuickActionChip.cs" />
+    <Compile Include="OfficeStyle.cs" />
     <Compile Include="ThisAddIn.cs">
       <SubType>Code</SubType>
     </Compile>

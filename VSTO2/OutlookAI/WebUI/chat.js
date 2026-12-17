@@ -44,6 +44,9 @@
   var $replyAll = document.getElementById('btnReplyAllAi');
   var $status = document.getElementById('inboxStatus');
   var canReply = false;
+  var $suggestions = document.getElementById('suggestions');
+  var $title = document.getElementById('workspaceTitle');
+  var $hint = document.getElementById('composeHint');
 
   // -- Bridge to host ----------------------------------------------
   function postToHost(obj) {
@@ -393,6 +396,7 @@
   // -- Public API --------------------------------------------------
   var api = {
     appendUserMessage: function(text) {
+      $suggestions.open = false;
       var node = elt('div', 'msg msg-user');
       var content = elt('div', 'msg-content');
       content.innerHTML = renderMarkdown(text);
@@ -585,6 +589,9 @@
     },
 
     enableInboxActions: function() {
+      $title.textContent = 'Inbox assistant';
+      $mic.hidden = false;
+      $hint.hidden = true;
       $actions.hidden = false;
       $input.placeholder = 'Ask a question or dictate reply instructions…';
       $reply.disabled = $replyAll.disabled = !canReply;
@@ -637,6 +644,7 @@
         } catch (e) { /* best-effort */ }
       }
       $messages.innerHTML = '';
+      $suggestions.open = true;
       assistantMessages = {};
       toolCards = {};
     },
@@ -658,18 +666,20 @@
         canReply = !!ctx.selection && ctx.selection.count === 1;
         $reply.disabled = $replyAll.disabled = $mic.disabled || !canReply;
         var unread = (ctx.unread_count != null) ? (' (' + ctx.unread_count + ' unread)') : '';
-        $ctxSubject.textContent = 'In: ' + ctx.folder + unread;
+        $ctxSubject.textContent = ctx.folder + unread;
         if (ctx.selection && ctx.selection.count > 0) {
           if (ctx.selection.count === 1) {
-            $ctxRecipients.textContent = 'Selected: ' + (ctx.selection.subject || '') +
-              (ctx.selection.from ? (' \u2014 ' + ctx.selection.from) : '');
+            $ctxSubject.textContent = ctx.selection.subject || 'No subject';
+            $ctxRecipients.textContent = ctx.selection.from || ctx.folder;
           } else {
             $ctxRecipients.textContent = 'Selected: ' + ctx.selection.count + ' messages';
           }
         } else {
           $ctxRecipients.textContent = '';
         }
-        $ctxThread.textContent = '';
+        $ctxThread.textContent = canReply ? ctx.folder + unread : '';
+        $ctxSubject.title = $ctxSubject.textContent;
+        $ctxRecipients.title = $ctxRecipients.textContent;
         return;
       }
       // Compose shape (Phase 2 behaviour unchanged).
@@ -695,12 +705,21 @@
     setQuickActions: function(chips, options) {
       if (!$quickActions) return;
       var autoSubmit = !(options && options.autoSubmit === false);
+      $suggestions.hidden = !chips || !chips.length;
+      if (!autoSubmit) {
+        $title.textContent = 'Inbox reports';
+        $ctxSubject.textContent = 'Build a report';
+        $ctxRecipients.textContent = 'Choose a template, then edit the request.';
+        document.getElementById('suggestionTitle').textContent = 'Report templates';
+        $input.placeholder = 'Describe the report you need…';
+        $hint.hidden = true;
+      }
       while ($quickActions.firstChild) $quickActions.removeChild($quickActions.firstChild);
       (chips || []).forEach(function(chip) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'qa-chip';
-        btn.textContent = chip.label;
+        btn.textContent = chip.label.replace(/^[^a-zA-Z0-9]+\s+/, '');
         btn.title = chip.prompt;
         btn.addEventListener('click', function() {
           if ($input.disabled) return;
@@ -738,7 +757,7 @@
       while ($reasoning.firstChild) $reasoning.removeChild($reasoning.firstChild);
       var def = document.createElement('option');
       def.value = '';
-      def.textContent = '(from Settings)';
+      def.textContent = 'Default effort';
       $reasoning.appendChild(def);
       (opts || []).forEach(function(name) {
         var el = document.createElement('option');

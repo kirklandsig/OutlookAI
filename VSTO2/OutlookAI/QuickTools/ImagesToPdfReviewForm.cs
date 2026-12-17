@@ -101,6 +101,27 @@ namespace OutlookAI.QuickTools
             Controls.Add(_list);
             Controls.Add(pageControls);
             Controls.Add(dialogButtons);
+            Font = OfficeStyle.Body;
+            ForeColor = OfficeStyle.Ink;
+            BackColor = OfficeStyle.Paper;
+            _list.BorderStyle = BorderStyle.None;
+            _list.BackColor = OfficeStyle.Canvas;
+            _preview.BackColor = SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(222, 230, 240);
+            pageControls.BackColor = dialogButtons.BackColor = OfficeStyle.Paper;
+            pageControls.Height = 52;
+            pageControls.AutoScroll = true;
+            dialogButtons.Height = 54;
+            foreach (var button in new[] { _up, _down, _rotateLeft, _rotateRight, _cancel, _savePdf })
+            {
+                OfficeStyle.ButtonStyle(button, button == _savePdf);
+                button.Height = 32;
+            }
+            var title = OfficeStyle.Heading("Review pages", 0, 0);
+            title.AutoSize = false;
+            title.Dock = DockStyle.Top;
+            title.Height = 55;
+            title.Padding = new Padding(16, 13, 0, 0);
+            Controls.Add(title);
             if (!string.IsNullOrEmpty(note))
             {
                 Controls.Add(new Label { Text = note, Dock = DockStyle.Top, Height = 28, ForeColor = Color.DarkRed, Padding = new Padding(8, 6, 8, 0) });

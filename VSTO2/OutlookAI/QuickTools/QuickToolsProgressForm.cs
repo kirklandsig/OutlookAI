@@ -45,6 +45,15 @@ namespace OutlookAI.QuickTools
             // Closing the email destroys its owned windows, this one too, without a FormClosing.
             HandleDestroyed += (s, e) => { if (!_finished && !RecreatingHandle) Cancel(); };
             Controls.AddRange(new Control[] { _status, _cancel });
+            Font = OfficeStyle.Body;
+            BackColor = OfficeStyle.Paper;
+            ClientSize = new Size(420, 181);
+            Controls.Add(OfficeStyle.Heading("Preparing your PDF", 19, 17));
+            _status.SetBounds(22, 58, 375, 38);
+            _status.ForeColor = OfficeStyle.Muted;
+            Controls.Add(new ProgressBar { Style = ProgressBarStyle.Marquee, Bounds = new Rectangle(22, 102, 374, 5) });
+            _cancel.SetBounds(298, 128, 98, 32);
+            OfficeStyle.ButtonStyle(_cancel);
         }
 
         public void SetStatus(string text)

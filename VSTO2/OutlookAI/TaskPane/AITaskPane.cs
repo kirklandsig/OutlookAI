@@ -51,6 +51,7 @@ namespace OutlookAI.TaskPane
                 InitializeComponent();
                 TraceLog.Write("InitializeComponent done", "AITaskPane");
                 BuildPhase2Controls();
+                StyleWorkspace();
                 if (components == null) components = new System.ComponentModel.Container();
                 _statusTip = new ToolTip(components) { AutoPopDelay = 20000 };
                 lblStatus.AutoEllipsis = true;
@@ -153,6 +154,67 @@ namespace OutlookAI.TaskPane
             }
         }
 
+        private void StyleWorkspace()
+        {
+            OfficeStyle.Tabs(tabControl);
+            tabActions.Text = "Actions";
+            tabChat.Text = "Chat";
+            tabVariants.Text = "Variants";
+            tabActions.BackColor = tabVariants.BackColor = OfficeStyle.Paper;
+            lblTitle.Text = "Writing assistant";
+            lblTitle.Font = OfficeStyle.Title;
+            lblTitle.ForeColor = OfficeStyle.Ink;
+            lblTitle.AutoSize = true;
+            btnSettings.Text = "Settings";
+            btnSettings.AccessibleName = "OutlookAI settings";
+            grpQuickActions.Text = "Edit current email";
+            grpDraft.Text = "Draft an email";
+            grpQuickActions.Font = grpDraft.Font = lblResult.Font = OfficeStyle.Strong;
+            grpQuickActions.ForeColor = grpDraft.ForeColor = lblResult.ForeColor = OfficeStyle.Ink;
+            btnMicDraft.AccessibleName = "Record or stop dictation";
+            lblResult.Text = "Suggested text";
+            txtResult.Font = txtDraftPrompt.Font = OfficeStyle.Body;
+            txtResult.BorderStyle = txtDraftPrompt.BorderStyle = BorderStyle.FixedSingle;
+            txtResult.BackColor = OfficeStyle.Canvas;
+            var edits = new[] { btnProofread, btnRevise, btnShorten, btnLengthen, btnFormal, btnFriendly };
+            foreach (var button in edits) OfficeStyle.ButtonStyle(button);
+            foreach (var button in new[] { btnSettings, btnInsert, btnReplace, btnDiscard, btnDraft, _btnCancel, btnMicDraft })
+                OfficeStyle.ButtonStyle(button, button == btnInsert || button == btnDraft);
+            btnMicDraft.Text = "Dictate";
+            tabActions.AutoScrollMinSize = new Size(292, 0);
+            Action arrange = () =>
+            {
+                int width = Math.Max(266, tabActions.ClientSize.Width - 28);
+                var origin = tabActions.AutoScrollPosition;
+                int x = origin.X + 14, y = origin.Y;
+                lblTitle.Location = new Point(x - 3, y + 15);
+                btnSettings.SetBounds(x + width - 80, y + 13, 80, 30);
+                grpDraft.SetBounds(x, y + 59, width, 162);
+                txtDraftPrompt.SetBounds(12, 26, width - 24, 78);
+                btnMicDraft.SetBounds(12, 114, 78, 34);
+                btnDraft.SetBounds(98, 114, width - 110, 34);
+                grpQuickActions.SetBounds(x, y + 238, width, 111);
+                int cell = (width - 34) / 3;
+                for (int i = 0; i < edits.Length; i++)
+                    edits[i].SetBounds(11 + (cell + 6) * (i % 3), 25 + 38 * (i / 3), cell, 32);
+                lblStatus.SetBounds(x, y + 360, width - (_btnCancel.Visible ? 82 : 0), 38);
+                _btnCancel.SetBounds(x + width - 78, y + 360, 78, 30);
+                _lblToolStrip.SetBounds(x, y + 400, width, 51);
+                int top = _lblToolStrip.Visible ? 460 : 402;
+                int height = Math.Max(200, tabActions.ClientSize.Height - top - 15);
+                panelResult.SetBounds(x, y + top, width, height);
+                txtResult.SetBounds(0, 24, width, height - 66);
+                cell = (width - 12) / 3;
+                btnInsert.SetBounds(0, height - 32, cell, 32);
+                btnReplace.SetBounds(cell + 6, height - 32, cell, 32);
+                btnDiscard.SetBounds(2 * cell + 12, height - 32, cell, 32);
+            };
+            tabActions.ClientSizeChanged += (s, e) => arrange();
+            _lblToolStrip.VisibleChanged += (s, e) => arrange();
+            _btnCancel.VisibleChanged += (s, e) => arrange();
+            arrange();
+        }
+
         private void BuildPhase2Controls()
         {
             // Cancel button: lives next to lblStatus on the Actions tab; only
@@ -244,9 +306,9 @@ namespace OutlookAI.TaskPane
 
                 _isRecording = true;
 
-                micButton.BackColor = Color.LightCoral;
+                micButton.BackColor = Color.Firebrick;
                 micButton.ForeColor = Color.White;
-                micButton.Text = "...";
+                micButton.Text = "Stop";
                 ShowStatus("Recording... Click again to stop and transcribe.", false);
 
                 _waveIn.StartRecording();
@@ -302,9 +364,8 @@ namespace OutlookAI.TaskPane
 
                 if (micButton != null)
                 {
-                    micButton.BackColor = SystemColors.Control;
-                    micButton.ForeColor = Color.Red;
-                    micButton.Text = "\u25CF";
+                    OfficeStyle.ButtonStyle(micButton);
+                    micButton.Text = "Dictate";
                 }
 
                 ShowStatus("Transcribing...", false);
@@ -371,9 +432,8 @@ namespace OutlookAI.TaskPane
 
             if (_activeMicButton != null)
             {
-                _activeMicButton.BackColor = SystemColors.Control;
-                _activeMicButton.ForeColor = Color.Red;
-                _activeMicButton.Text = "\u25CF";
+                OfficeStyle.ButtonStyle(_activeMicButton);
+                _activeMicButton.Text = "Dictate";
             }
 
             _activeTextBox = null;
