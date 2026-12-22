@@ -71,8 +71,8 @@ namespace OutlookAI.Services.Tools
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Substring match on body only."))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
-                                                              new JProperty("enum", new JArray("current_folder","all_mail","auto")),
-                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
+                                                              new JProperty("enum", new JArray("current_folder","my_mailbox","all_mail","auto")),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("sort_order",       new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("newest","oldest")),
                                                               new JProperty("description","Default newest. Use oldest for 'first', 'earliest', or 'oldest'."))),
@@ -124,7 +124,7 @@ namespace OutlookAI.Services.Tools
                             new JProperty("subject_contains", new JObject(new JProperty("type","string"))),
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
-                                                              new JProperty("enum", new JArray("current_folder","all_mail","auto")))),
+                                                              new JProperty("enum", new JArray("current_folder","my_mailbox","all_mail","auto")))),
                             new JProperty("sort_order",       new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("newest","oldest")))),
                             new JProperty("attachment_filter", new JObject(new JProperty("type","string"),
@@ -163,15 +163,15 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_aggregate_messages",
-                    "Group matching messages by sender, day, or folder and return the top-N buckets by count. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder'). total counts every matching message, including buckets beyond top_n. If complete is false, tell the user what was not covered.",
+                    "Group matching messages by sender, day and/or folder and return the top-N buckets of each by count. Ask for every group you need in ONE call, e.g. group_by:['sender','day','folder']: each call reads all the mail again. For the user's own statistics use scope:'my_mailbox'; use all_mail when they ask for every mailbox. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder'). total counts every matching message, including buckets beyond top_n. If complete is false, tell the user what was not covered.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("group_by")),
                         new JProperty("properties", new JObject(
                             new JProperty("scope", new JObject(
                                 new JProperty("type", "string"),
-                                new JProperty("enum", new JArray("auto", "current_folder", "all_mail")),
-                                new JProperty("description", "Default auto (all mail). current_folder is the folder open in Outlook, without its subfolders."))),
+                                new JProperty("enum", new JArray("auto", "current_folder", "my_mailbox", "all_mail")),
+                                new JProperty("description", "Default auto (all mail). my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders."))),
                             new JProperty("folder_id", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("description", "Optional folder id; covers its subfolders too. Overrides scope when provided."))),
@@ -193,9 +193,12 @@ namespace OutlookAI.Services.Tools
                                 new JProperty("type", "string"),
                                 new JProperty("description", "Optional body substring."))),
                             new JProperty("group_by", new JObject(
-                                new JProperty("type", "string"),
-                                new JProperty("enum", new JArray("sender", "day", "folder")),
-                                new JProperty("description", "How to bucket matching messages."))),
+                                new JProperty("type", "array"),
+                                new JProperty("items", new JObject(
+                                    new JProperty("type", "string"),
+                                    new JProperty("enum", new JArray("sender", "day", "folder")))),
+                                new JProperty("minItems", 1),
+                                new JProperty("description", "How to bucket matching messages; one or more."))),
                             new JProperty("top_n", new JObject(
                                 new JProperty("type", "integer"),
                                 new JProperty("minimum", 1),
@@ -279,8 +282,8 @@ namespace OutlookAI.Services.Tools
                             new JProperty("subject_contains", new JObject(new JProperty("type","string"))),
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
-                                                              new JProperty("enum", new JArray("current_folder","all_mail","auto")),
-                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
+                                                              new JProperty("enum", new JArray("current_folder","my_mailbox","all_mail","auto")),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("folder_id",        new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Export only this folder and all its subfolders; for a whole mailbox that includes Deleted Items and Junk. Use outlook_list_folders to discover ids."))),
                             new JProperty("date_from",        new JObject(new JProperty("type","string"),
@@ -323,6 +326,67 @@ namespace OutlookAI.Services.Tools
                             new JProperty("max_threads", new JObject(new JProperty("type","integer"),
                                                                      new JProperty("minimum",1),
                                                                      new JProperty("maximum",20))))),
+                        new JProperty("additionalProperties", false))),
+
+                BuildToolEntry("outlook_search_calendar",
+                    "List the user's appointments in a period, each occurrence of a recurring one by itself. Use it for 'what's on today', 'am I free Friday at 3', 'when is the closing'. "
+                    + "To look for one event without a date, search the coming year; for 'when did I last meet X' search back a year with sort_order:'latest'. "
+                    + "Notes are not searched. If complete is false, tell the user appointments may be missing.",
+                    new JObject(
+                        new JProperty("type", "object"),
+                        new JProperty("required", new JArray("date_from", "date_to")),
+                        new JProperty("properties", new JObject(
+                            new JProperty("date_from", Text(CalendarFrom)),
+                            new JProperty("date_to", Text(CalendarTo)),
+                            new JProperty("query", Text("Optional word or name in the subject, location, organizer or attendees.")),
+                            new JProperty("sort_order", Choice("Default earliest first.", "earliest", "latest")),
+                            new JProperty("max_results", Number("Default 50.", 1, 200)),
+                            new JProperty("calendar", Choice(CalendarChoice, "default", "open_in_outlook")))),
+                        new JProperty("additionalProperties", false))),
+
+                BuildToolEntry("outlook_read_appointment",
+                    "Read one appointment in full: notes, attendees, reminder. Takes an id from outlook_search_calendar.",
+                    new JObject(
+                        new JProperty("type", "object"),
+                        new JProperty("required", new JArray("appointment_id")),
+                        new JProperty("properties", new JObject(new JProperty("appointment_id", Text(null)))),
+                        new JProperty("additionalProperties", false))),
+
+                BuildToolEntry("outlook_find_free_time",
+                    "Find the gaps in the user's calendar that are long enough, within working hours. Use this instead of working gaps out yourself. "
+                    + "Tentative appointments count as busy. It sees only the user's calendar, not other people's. If complete is false, a time may not be free after all: say so.",
+                    new JObject(
+                        new JProperty("type", "object"),
+                        new JProperty("required", new JArray("date_from", "date_to", "duration_minutes")),
+                        new JProperty("properties", new JObject(
+                            new JProperty("date_from", Text(CalendarFrom)),
+                            new JProperty("date_to", Text(CalendarTo)),
+                            new JProperty("duration_minutes", Number("How long the gap must be at least.", 5, 1440)),
+                            new JProperty("day_start", Text("Earliest time of day, like 09:00 (the default).")),
+                            new JProperty("day_end", Text("Latest time of day, like 17:00 (the default).")),
+                            new JProperty("include_weekends", new JObject(new JProperty("type", "boolean"))),
+                            new JProperty("calendar", Choice(CalendarChoice, "default", "open_in_outlook")))),
+                        new JProperty("additionalProperties", false))),
+
+                BuildToolEntry("outlook_new_appointment",
+                    "Open a filled-in appointment window for the user to check and save. It does NOT save it and invites nobody; one call per event. "
+                    + "When the event comes from an email, read the whole email first and use its time zone: write start and end with that zone's UTC offset on that date. "
+                    + "Put links, dial-in and registration details in notes. If the date or time isn't stated, ask instead of guessing. "
+                    + "Existing appointments can't be changed or deleted; the user does that in Outlook.",
+                    new JObject(
+                        new JProperty("type", "object"),
+                        new JProperty("required", new JArray("subject", "start")),
+                        new JProperty("properties", new JObject(
+                            new JProperty("subject", Text(null)),
+                            new JProperty("start", Text("ISO-8601, like 2026-05-04T14:00:00-04:00; without an offset it is the user's local time. For an all-day event the first day, like 2026-05-04.")),
+                            new JProperty("end", Text("Same form. For an all-day event the last day. Leave out to use duration_minutes.")),
+                            new JProperty("duration_minutes", Number("Used without end. Default 30.", 1, 10080)),
+                            new JProperty("all_day", new JObject(new JProperty("type", "boolean"))),
+                            new JProperty("location", Text("Address, room, or the meeting link.")),
+                            new JProperty("notes", Text("Plain text.")),
+                            new JProperty("show_as", Choice("Leave out unless the user says.", "busy", "free", "tentative", "out_of_office", "working_elsewhere")),
+                            new JProperty("category", Text("One Outlook category, only if the user names it.")),
+                            new JProperty("reminder_minutes", Number("Minutes before the start, only if the user says.", 0, 40320)))),
                         new JProperty("additionalProperties", false))),
             };
 
@@ -393,6 +457,34 @@ namespace OutlookAI.Services.Tools
             }
 
             return arr;
+        }
+
+        private const string CalendarFrom = "First day or time, ISO-8601, like 2026-05-04 or 2026-05-04T13:00:00-04:00; without an offset it is the user's local time.";
+        private const string CalendarTo = "Last day (included) like 2026-05-08, or an end time.";
+        private const string CalendarChoice = "default is the user's own calendar. open_in_outlook is the calendar open in Outlook's main window, for example a shared one.";
+
+        private static JObject Text(string description) => Field("string", description);
+
+        private static JObject Choice(string description, params string[] values)
+        {
+            var field = Field("string", description);
+            field["enum"] = new JArray(values);
+            return field;
+        }
+
+        private static JObject Number(string description, int min, int max)
+        {
+            var field = Field("integer", description);
+            field["minimum"] = min;
+            field["maximum"] = max;
+            return field;
+        }
+
+        private static JObject Field(string type, string description)
+        {
+            var field = new JObject(new JProperty("type", type));
+            if (description != null) field["description"] = description;
+            return field;
         }
 
         private static JObject BuildToolEntry(string name, string description, JObject parameters)

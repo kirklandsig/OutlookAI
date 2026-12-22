@@ -14,12 +14,13 @@ namespace OutlookAI.Services.Tools
     }
 
     /// <summary>
-    /// The largest buckets plus the total over all of them, including the
+    /// The largest buckets of each requested group, plus the total over all of them, including the
     /// ones top_n left out.
     /// </summary>
     public sealed class AggregationResult
     {
-        public IReadOnlyList<AggregationBucket> Buckets { get; set; } = new AggregationBucket[0];
+        public IReadOnlyDictionary<string, IReadOnlyList<AggregationBucket>> Groups { get; set; }
+            = new Dictionary<string, IReadOnlyList<AggregationBucket>>();
         public int Total { get; set; }
         public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
     }

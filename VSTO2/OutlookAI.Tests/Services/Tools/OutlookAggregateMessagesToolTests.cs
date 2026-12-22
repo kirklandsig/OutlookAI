@@ -32,7 +32,7 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero), observed.DateFrom);
             Assert.Equal(new DateTimeOffset(2026, 5, 31, 0, 0, 0, TimeSpan.Zero), observed.DateTo);
             Assert.Equal("jane@example.com", observed.From);
-            Assert.Equal("sender", observed.GroupBy);
+            Assert.Equal(new[] { "sender" }, observed.GroupBy);
             Assert.Equal(25, observed.TopN);
         }
 
@@ -43,10 +43,14 @@ namespace OutlookAI.Tests.Services.Tools
             {
                 OnAggregate = (args, ct) => new AggregationResult
                 {
-                    Buckets = new[]
+                    Groups = new Dictionary<string, IReadOnlyList<AggregationBucket>>
                     {
-                        new AggregationBucket { Label = "Jane Doe", Count = 47 },
-                        new AggregationBucket { Label = "Bob Smith", Count = 31 },
+                        ["sender"] = new[]
+                        {
+                            new AggregationBucket { Label = "Jane Doe", Count = 47 },
+                            new AggregationBucket { Label = "Bob Smith", Count = 31 },
+                        },
+                        ["day"] = new AggregationBucket[0],
                     },
                     Total = 90,
                 }
@@ -56,7 +60,8 @@ namespace OutlookAI.Tests.Services.Tools
                 "{\"scope\":\"all_mail\",\"group_by\":\"sender\"}",
                 surface, CancellationToken.None);
 
-            Assert.Contains("\"buckets\":[", json);
+            Assert.Contains("\"groups\":{\"sender\":[", json);
+            Assert.Contains("\"day\":[]", json);
             Assert.Contains("\"label\":\"Jane Doe\"", json);
             Assert.Contains("\"count\":47", json);
             Assert.Contains("\"label\":\"Bob Smith\"", json);
@@ -70,7 +75,7 @@ namespace OutlookAI.Tests.Services.Tools
             var surface = new Surface { OnAggregate = (args, ct) => new AggregationResult() };
             var tool = new OutlookAggregateMessagesTool();
             var json = await tool.ExecuteAsync("{}", surface, CancellationToken.None);
-            Assert.Contains("\"buckets\":[]", json);
+            Assert.Contains("\"groups\":{}", json);
             Assert.Contains("\"total\":0", json);
         }
 

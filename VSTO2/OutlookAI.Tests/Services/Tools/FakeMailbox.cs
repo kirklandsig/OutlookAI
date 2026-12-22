@@ -88,6 +88,8 @@ namespace OutlookAI.Tests.Services.Tools
             foreach (var folder in Broken) yield return folder;
         }
 
+        public IEnumerable<MailFolder> OwnMailbox() => Folders.Where(f => f.Info.StoreId == "store-1").Select(f => f.Info);
+
         public IEnumerable<MailFolder> Subtree(string entryId, string storeId)
         {
             var root = Folders.FirstOrDefault(f => f.Info.EntryId == entryId);

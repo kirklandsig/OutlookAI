@@ -50,6 +50,20 @@ namespace OutlookAI.Services.Tools
             finally { Release(stores); }
         }
 
+        public IEnumerable<MailFolder> OwnMailbox()
+        {
+            var store = _application.Session.DefaultStore;
+            string storeId;
+            Outlook.MAPIFolder root;
+            try
+            {
+                storeId = store.StoreID;
+                root = store.GetRootFolder();
+            }
+            finally { Release(store); }
+            foreach (var folder in Walk(root, storeId)) yield return folder;
+        }
+
         public IEnumerable<MailFolder> Subtree(string entryId, string storeId)
         {
             var root = OpenFolder(entryId, storeId);

@@ -29,6 +29,10 @@ namespace OutlookAI.Services.Tools
         private readonly Outlook.Inspector _composeInspector;
         private readonly Outlook.Explorer _explorer;     // Phase 3a
         private readonly MailQueryEngine _mail;
+        private readonly OutlookCalendarReader _calendarReader;
+        private readonly CalendarEngine _calendar;
+        private const int MaxAppointmentWindows = 5;
+        private int _appointmentWindows;
         // 32 KB hard cap on body bytes (in characters; close enough for ASCII).
         private const int MaxBodyChars = 32 * 1024;
 
@@ -50,6 +54,8 @@ namespace OutlookAI.Services.Tools
                 marshaller, new OutlookMailReader(application, explorer), ids,
                 folderCache ?? throw new ArgumentNullException(nameof(folderCache)),
                 classifier ?? new FolderClassifier());
+            _calendarReader = new OutlookCalendarReader(application, explorer, ids);
+            _calendar = new CalendarEngine(new UiSlices(marshaller), _calendarReader);
         }
 
         public ComposeStateResult GetCurrentComposeState(bool includeFullBody) =>
@@ -137,7 +143,25 @@ namespace OutlookAI.Services.Tools
                 };
             }) ?? EmptyCompose();
 
-        public void BeginTurn() => _mail.ForgetFolders();
+        public void BeginTurn()
+        {
+            _mail.ForgetFolders();
+            Interlocked.Exchange(ref _appointmentWindows, 0);
+        }
+
+        public CalendarResult ReadCalendar(CalendarQuery query, CancellationToken ct = default(CancellationToken))
+            => _calendar.Read(query, ct);
+
+        public AppointmentDetail ReadAppointment(string appointmentId, CancellationToken ct = default(CancellationToken))
+            => _marshaller.RunAsync(() => _calendarReader.ReadDetail(appointmentId), ct).GetAwaiter().GetResult();
+
+        public void OpenNewAppointment(NewAppointment appointment, CancellationToken ct = default(CancellationToken))
+        {
+            if (Interlocked.Increment(ref _appointmentWindows) > MaxAppointmentWindows)
+                throw new MailAccessException("too_many_windows",
+                    MaxAppointmentWindows + " appointments are open already. Ask the user to save those, then offer the rest.");
+            _marshaller.RunAsync(() => { _calendarReader.OpenNew(appointment); return true; }, ct).GetAwaiter().GetResult();
+        }
 
         public FolderListResult ListFolders(CancellationToken ct = default(CancellationToken)) => _mail.ListFolders(ct);
 

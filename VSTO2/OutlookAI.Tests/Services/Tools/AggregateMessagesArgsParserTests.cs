@@ -11,7 +11,7 @@ namespace OutlookAI.Tests.Services.Tools
         {
             var args = AggregateMessagesArgsParser.Parse("{}");
             Assert.Equal("auto", args.Scope);
-            Assert.Equal("sender", args.GroupBy);
+            Assert.Equal(new[] { "sender" }, args.GroupBy);
             Assert.Equal(10, args.TopN);
             Assert.Null(args.From);
             Assert.Null(args.SubjectContains);
@@ -41,7 +41,7 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal("jane@example.com", args.From);
             Assert.Equal("Q4", args.SubjectContains);
             Assert.Equal("draft", args.BodyContains);
-            Assert.Equal("day", args.GroupBy);
+            Assert.Equal(new[] { "day" }, args.GroupBy);
             Assert.Equal(25, args.TopN);
         }
 
@@ -54,8 +54,15 @@ namespace OutlookAI.Tests.Services.Tools
         public void Parse_GroupBy_NormalizedOrDefaulted(string raw, string expected)
         {
             var args = AggregateMessagesArgsParser.Parse("{\"group_by\":\"" + raw + "\"}");
-            Assert.Equal(expected, args.GroupBy);
+            Assert.Equal(new[] { expected }, args.GroupBy);
         }
+
+        [Theory]
+        [InlineData("[\"sender\",\"Day\",\"folder\",\"day\"]", "sender,day,folder")]
+        [InlineData("[]", "sender")]
+        [InlineData("null", "sender")]
+        public void Parse_GroupBy_TakesSeveral(string raw, string expected)
+            => Assert.Equal(expected, string.Join(",", AggregateMessagesArgsParser.Parse("{\"group_by\":" + raw + "}").GroupBy));
 
         [Theory]
         [InlineData(0, 1)]                   // floored to 1
@@ -71,6 +78,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Theory]
         [InlineData("ALL_MAIL", "all_mail")]
         [InlineData("Current_Folder", "current_folder")]
+        [InlineData("my_mailbox", "my_mailbox")]
         [InlineData("Auto", "auto")]
         [InlineData("garbage", "auto")]
         public void Parse_Scope_NormalizedOrDefaulted(string raw, string expected)

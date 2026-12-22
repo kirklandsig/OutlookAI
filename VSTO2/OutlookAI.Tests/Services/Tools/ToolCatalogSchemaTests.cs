@@ -231,7 +231,7 @@ namespace OutlookAI.Tests.Services.Tools
             var props = (JObject)tool["parameters"]["properties"];
 
             Assert.NotNull(props["group_by"]);
-            var groupByEnum = props["group_by"]["enum"] as JArray;
+            var groupByEnum = props["group_by"]["items"]["enum"] as JArray;
             Assert.NotNull(groupByEnum);
             var enumValues = groupByEnum.Select(t => (string)t).ToArray();
             Assert.Contains("sender", enumValues);

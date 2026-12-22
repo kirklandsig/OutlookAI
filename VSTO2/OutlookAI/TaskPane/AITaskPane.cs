@@ -593,6 +593,9 @@ namespace OutlookAI.TaskPane
             public void MarkAsRead(string messageId, bool read, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
             public void FlagMessage(string messageId, string flag, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
             public void SetCategory(string messageId, string category, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            public CalendarResult ReadCalendar(CalendarQuery query, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            public AppointmentDetail ReadAppointment(string appointmentId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            public void OpenNewAppointment(NewAppointment appointment, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
             private static MailAccessException NotConnected() => new MailAccessException("mailbox_unavailable", "This pane is not connected to Outlook.");
         }
 
