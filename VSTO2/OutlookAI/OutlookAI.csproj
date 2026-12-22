@@ -436,6 +436,16 @@
     <Compile Include="Services\Tools\OutlookSetCategoryTool.cs" />
     <Compile Include="Services\Tools\ToolArgValidationException.cs" />
     <Compile Include="Services\Tools\ToolCatalogSchema.cs" />
+    <Compile Include="Services\Tools\CalendarEngine.cs" />
+    <Compile Include="Services\Tools\CalendarJson.cs" />
+    <Compile Include="Services\Tools\CalendarTypes.cs" />
+    <Compile Include="Services\Tools\FreeTime.cs" />
+    <Compile Include="Services\Tools\OutlookCalendarReader.cs" />
+    <Compile Include="Services\Tools\OutlookFindFreeTimeTool.cs" />
+    <Compile Include="Services\Tools\OutlookNewAppointmentTool.cs" />
+    <Compile Include="Services\Tools\OutlookReadAppointmentTool.cs" />
+    <Compile Include="Services\Tools\OutlookSearchCalendarTool.cs" />
+    <Compile Include="Services\Tools\UiSlices.cs" />
     <Compile Include="Services\Updates\DownloadResult.cs" />
     <Compile Include="Services\Updates\GitHubReleaseClient.cs" />
     <Compile Include="Services\Updates\LaunchResult.cs" />

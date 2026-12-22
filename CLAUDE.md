@@ -38,7 +38,7 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
     Inbox Reports and Variants controllers and the WebView2 bridge.
   - `Services/CodexChatService.cs` (Responses API streaming, multi-round tool
     dispatch), `Services/CodexAuthService.cs` (OAuth, token refresh),
-    `Services/OutlookToolHost.cs` + `Services/Tools/` (the 16 model-callable
+    `Services/OutlookToolHost.cs` + `Services/Tools/` (the 20 model-callable
     tools over Outlook COM; mailbox-wide scans go through
     `MailQueryEngine.cs` over `IMailReader`), `Services/Export/` (ClosedXML Excel, WebView2
     PDF), `Services/Models/` (model catalog, Update Models),
@@ -65,6 +65,7 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
 | Model catalog (Update Models) | `docs/superpowers/specs/2026-09-22-model-catalog-refresh-design.md` | `Services/Models/` |
 | In-app updater | `docs/superpowers/specs/2026-05-20-in-app-updater-design.md` | `Services/Updates/` |
 | OAuth and the Codex backend | `docs/superpowers/specs/2026-05-14-codex-oauth-migration-design.md` | `Services/CodexAuthService.cs`, `Services/CodexChatService.cs` |
+| Calendar | `docs/superpowers/specs/2026-12-22-calendar-design.md` | `Services/Tools/CalendarEngine.cs`, `Services/Tools/OutlookCalendarReader.cs` |
 | Tools | `README.md` (tools) | `Services/OutlookToolHost.cs`, `Services/Tools/` |
 | Exports | `docs/superpowers/specs/2026-05-18-phase-5-exports-design.md` | `Services/Export/`, `TaskPane/Chat/ExportBridge.cs` |
 | Quick Tools (images → PDF) | `docs/superpowers/specs/2026-10-13-quick-tools-images-to-pdf-design.md` | `Services/QuickTools/`, `QuickTools/` |
@@ -92,6 +93,12 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
   (`TabNewMailMessage`) ribbons. Every callback needs a public handler in
   `Ribbon.cs` and control ids must be unique, or Office drops the add-in's
   whole ribbon (`RibbonTests`). Built-in icons are `imageMso` names.
+- Calendar times are local, as Outlook shows them (`CalendarJson` converts at
+  the boundary). Outlook expands a series only after `Sort("[Start]")` and then
+  `IncludeRecurrences`; `Count` and `foreach` don't work on such a list. Every
+  occurrence has the EntryID of its series, so ids carry the start.
+- The model has no clock: `CodexChatService.Now` adds the date and time zone
+  to the instructions of every question.
 - Outlook COM access goes through `OutlookThreadMarshaller` onto the UI
   thread. Mailbox-wide work belongs in `MailQueryEngine`: small steps run in
   40 ms slices, folders that fail go into `MailScanCoverage`, and results
@@ -170,7 +177,8 @@ After completing any feature or significant change, perform a self-review:
 - Validate input at the boundaries: config.xml values against the model
   catalog and the tool list; file actions through `IExportPathPolicy`.
 - No send, delete or move tools: model writes are limited to the four
-  admin-gated safe writes.
+  admin-gated safe writes. `outlook_new_appointment` only opens a window; the
+  user saves it.
 
 ## Data Sanitization
 - Tests and docs use fake data only (generic names, example.com addresses,

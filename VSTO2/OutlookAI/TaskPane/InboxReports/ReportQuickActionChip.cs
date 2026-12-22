@@ -36,7 +36,7 @@ namespace OutlookAI.TaskPane.InboxReports
                 },
                 new ReportQuickActionChip {
                     Label = "\uD83D\uDCCA Email stats",
-                    TemplateText = "Give me email statistics for the past 30 days: top 10 senders, busiest days, breakdown by folder. Use outlook_aggregate_messages.",
+                    TemplateText = "Give me email statistics for my own mailbox for the past 30 days: top 10 senders, busiest days, breakdown by folder. Use outlook_aggregate_messages once for all three.",
                 },
                 new ReportQuickActionChip {
                     Label = "\uD83C\uDFD6\uFE0F While I was out",

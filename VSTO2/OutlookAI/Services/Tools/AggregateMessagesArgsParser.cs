@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace OutlookAI.Services.Tools
@@ -14,17 +16,22 @@ namespace OutlookAI.Services.Tools
             var args = ToolArgsJson.Parse(argsJson);
             return new AggregateMessagesArgs
             {
-                Scope = EnumOrDefault(args["scope"], "auto", "auto", "current_folder", "all_mail"),
+                Scope = EnumOrDefault(args["scope"], "auto", "auto", "current_folder", "my_mailbox", "all_mail"),
                 FolderId = Clean(args["folder_id"]),
                 DateFrom = ParseDate(args["date_from"]),
                 DateTo = ParseDate(args["date_to"]),
                 From = Clean(args["from"]),
                 SubjectContains = Clean(args["subject_contains"]),
                 BodyContains = Clean(args["body_contains"]),
-                GroupBy = EnumOrDefault(args["group_by"], "sender", "sender", "day", "folder"),
+                GroupBy = ParseGroups(args["group_by"]),
                 TopN = ClampTopN(args["top_n"]?.Value<int>() ?? 10),
             };
         }
+
+        private static IReadOnlyList<string> ParseGroups(JToken token)
+            => (token as JArray ?? new JArray(token))
+                .Select(group => EnumOrDefault(group, "sender", "sender", "day", "folder"))
+                .DefaultIfEmpty("sender").Distinct().ToList();
 
         private static int ClampTopN(int value)
         {

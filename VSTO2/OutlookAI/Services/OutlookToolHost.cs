@@ -33,6 +33,10 @@ namespace OutlookAI.Services
                 new OutlookExportExcelTool(),            // Phase 5: Excel export
                 new OutlookExportPdfTool(),              // Phase 5: PDF export
                 new OutlookExportSearchResultsTool(),    // v2.1.2: complete bulk list export
+                new OutlookSearchCalendarTool(),
+                new OutlookReadAppointmentTool(),
+                new OutlookFindFreeTimeTool(),
+                new OutlookNewAppointmentTool(),
             };
             if (includeWriteTools)
             {

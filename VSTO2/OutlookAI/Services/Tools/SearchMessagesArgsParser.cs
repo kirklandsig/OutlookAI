@@ -34,7 +34,7 @@ namespace OutlookAI.Services.Tools
                 DateFrom = ParseDate(args["date_from"], isUpperBound: false),
                 DateTo = ParseDate(args["date_to"], isUpperBound: true),
                 MaxResults = maxResults,
-                Scope = EnumOrDefault(args["scope"], "auto", "current_folder", "all_mail", "auto"),
+                Scope = EnumOrDefault(args["scope"], "auto", "current_folder", "my_mailbox", "all_mail", "auto"),
                 SortOrder = EnumOrDefault(args["sort_order"], "newest", "newest", "oldest"),
                 AttachmentFilter = EnumOrDefault(args["attachment_filter"], "any", "any", "with", "without"),
                 ReadStatus = EnumOrDefault(args["read_status"], "any", "any", "read", "unread"),

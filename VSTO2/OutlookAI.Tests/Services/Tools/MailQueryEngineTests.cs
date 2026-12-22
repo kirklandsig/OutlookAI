@@ -130,7 +130,7 @@ namespace OutlookAI.Tests.Services.Tools
 
             var search = engine.Search(new SearchMessagesArgs { FolderId = folderId }, None);
             var count = engine.Count(new SearchMessagesArgs { FolderId = folderId }, None);
-            var byFolder = engine.Aggregate(new AggregateMessagesArgs { FolderId = folderId, GroupBy = "folder" }, None);
+            var byFolder = engine.Aggregate(new AggregateMessagesArgs { FolderId = folderId, GroupBy = new[] { "folder" } }, None);
 
             Assert.Equal(new[] { "child", "parent" }, Subjects(search));
             Assert.Equal(2, search.TotalMatches);
@@ -441,7 +441,7 @@ namespace OutlookAI.Tests.Services.Tools
             var engine = mailbox.Engine();
 
             Assert.Equal(2, engine.Count(new SearchMessagesArgs(), None).Count);
-            Assert.Equal(2, engine.Aggregate(new AggregateMessagesArgs { GroupBy = "folder" }, None).Total);
+            Assert.Equal(2, engine.Aggregate(new AggregateMessagesArgs { GroupBy = new[] { "folder" } }, None).Total);
 
             Assert.Equal(0, mailbox.RowsRead);
         }
@@ -455,13 +455,45 @@ namespace OutlookAI.Tests.Services.Tools
             mailbox.Add("Inbox", messages: new[] { Mail("a", 1), Mail("b", 1), Mail("c", 2, from: "Bob") });
 
             var bySender = mailbox.Engine().Aggregate(new AggregateMessagesArgs { TopN = 1 }, None);
-            var byDay = mailbox.Engine().Aggregate(new AggregateMessagesArgs { GroupBy = "day" }, None);
+            var byDay = mailbox.Engine().Aggregate(new AggregateMessagesArgs { GroupBy = new[] { "day" } }, None);
 
-            var top = Assert.Single(bySender.Buckets);
+            var top = Assert.Single(bySender.Groups["sender"]);
             Assert.Equal("Alice", top.Label);
             Assert.Equal(2, top.Count);
             Assert.Equal(3, bySender.Total);
-            Assert.Equal(new[] { 2, 1 }, byDay.Buckets.Select(b => b.Count));
+            Assert.Equal(new[] { 2, 1 }, byDay.Groups["day"].Select(b => b.Count));
+        }
+
+        [Fact]
+        public void Aggregate_CountsEveryGroupInOnePass()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Inbox", messages: new[] { Mail("a", 1), Mail("b", 1), Mail("c", 2, from: "Bob") });
+            mailbox.Add("Clients", messages: new[] { Mail("d", 2, from: "Bob") });
+
+            var result = mailbox.Engine().Aggregate(new AggregateMessagesArgs { GroupBy = new[] { "sender", "day", "folder" } }, None);
+
+            Assert.Equal(new[] { "Inbox", "Clients" }, mailbox.Opened);
+            Assert.Equal(4, result.Total);
+            Assert.Equal(new[] { 2, 2 }, result.Groups["sender"].Select(b => b.Count));
+            Assert.Equal(new[] { 2, 2 }, result.Groups["day"].Select(b => b.Count));
+            Assert.Equal(new[] { "Inbox:3", "Clients:1" }, result.Groups["folder"].Select(b => b.Label + ":" + b.Count));
+        }
+
+        [Fact]
+        public void MyMailbox_LeavesOutSharedMailboxes_AndSystemFolders()
+        {
+            var mailbox = new FakeMailbox { Stores = 2 };
+            mailbox.Add("Inbox", messages: new[] { Mail("mine", 1) });
+            mailbox.Add("Junk Email", messages: new[] { Mail("junk", 1) });
+            mailbox.Add("Office Inbox", store: "store-2", messages: new[] { Mail("shared", 2) });
+            var engine = mailbox.Engine();
+
+            Assert.Equal(new[] { "mine" }, Subjects(engine.Search(new SearchMessagesArgs { Scope = "my_mailbox" }, None)));
+            Assert.Equal(1, engine.Count(new SearchMessagesArgs { Scope = "my_mailbox" }, None).Count);
+            Assert.Equal(1, engine.Aggregate(new AggregateMessagesArgs { Scope = "my_mailbox" }, None).Total);
+            Assert.Equal(0, mailbox.Walks);
+            Assert.Equal(2, engine.Count(new SearchMessagesArgs(), None).Count);
         }
 
         [Fact]

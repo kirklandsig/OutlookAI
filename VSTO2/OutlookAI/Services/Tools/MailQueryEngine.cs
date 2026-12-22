@@ -14,8 +14,7 @@ namespace OutlookAI.Services.Tools
     /// is opened unless its body preview is missing.
     ///
     /// Outlook is only reachable on its UI thread, so a scan is a sequence of
-    /// small steps; they run in short slices with a gap between them, which
-    /// keeps Outlook responsive and lets Stop take effect.
+    /// small steps run by <see cref="UiSlices"/>.
     /// </summary>
     internal sealed class MailQueryEngine
     {
@@ -26,8 +25,6 @@ namespace OutlookAI.Services.Tools
         private const int MaxListedDepth = 6;
         private const int DefaultMaxResults = 25;
         private const int ThreadRowsPerFolder = 200;
-        private const int UiSliceMs = 40;
-        private const int UiGapMs = 5;
         private const int RowBatch = 50;
         private const int ProbeBatch = 5;
         private const int BulkBatch = 500;
@@ -47,7 +44,7 @@ namespace OutlookAI.Services.Tools
             MailField.ReceivedTime, MailField.BodyPreview,
         };
 
-        private readonly OutlookThreadMarshaller _marshaller;
+        private readonly UiSlices _ui;
         private readonly IMailReader _reader;
         private readonly IdResolver _ids;
         private readonly MailFolderCache _folderCache;
@@ -60,7 +57,7 @@ namespace OutlookAI.Services.Tools
             MailFolderCache folderCache,
             IFolderClassifier classifier)
         {
-            _marshaller = marshaller;
+            _ui = new UiSlices(marshaller);
             _reader = reader;
             _ids = ids;
             _folderCache = folderCache;
@@ -111,38 +108,49 @@ namespace OutlookAI.Services.Tools
             var scan = new Scan("aggregate");
             var folders = ResolveFolders(args.FolderId, args.Scope, false, scan, ct);
             var filter = MailFilter.Build(args);
-            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            Action<string, int> add = (label, count) =>
-            {
-                int existing;
-                counts.TryGetValue(label, out existing);
-                counts[label] = existing + count;
-            };
+            var groups = args.GroupBy.ToDictionary(group => group, group => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+            Dictionary<string, int> bySender, byDay, byFolder;
+            groups.TryGetValue("sender", out bySender);
+            groups.TryGetValue("day", out byDay);
+            groups.TryGetValue("folder", out byFolder);
+            var total = 0;
 
-            if (string.Equals(args.GroupBy, "folder", StringComparison.OrdinalIgnoreCase))
+            if (bySender == null && byDay == null)
             {
-                Run(CountSteps(filter, folders, scan, (folder, rows) => { if (rows > 0) add(folder.Name, rows); }), ct);
-            }
-            else if (string.Equals(args.GroupBy, "day", StringComparison.OrdinalIgnoreCase))
-            {
-                Run(RowSteps(filter, new[] { MailField.EntryId, MailField.ReceivedTime }, folders, scan,
-                    row => add(DateBucketFormatter.Format(ToOffset(row[1])), 1)), ct);
+                Run(CountSteps(filter, folders, scan, (folder, rows) =>
+                {
+                    total += rows;
+                    if (rows > 0) Add(byFolder, folder.Name, rows);
+                }), ct);
             }
             else
             {
-                Run(RowSteps(filter, new[] { MailField.EntryId, MailField.SenderName, MailField.SenderEmail }, folders, scan,
-                    row => add(SenderKeyNormalizer.Normalize(row[1] as string, row[2] as string), 1)), ct);
+                var fields = new List<MailField> { MailField.EntryId, MailField.ReceivedTime };
+                if (bySender != null) fields.AddRange(new[] { MailField.SenderName, MailField.SenderEmail });
+                Run(RowSteps(filter, fields, folders, scan, (folder, row) =>
+                {
+                    total++;
+                    if (byFolder != null) Add(byFolder, folder.Name, 1);
+                    if (byDay != null) Add(byDay, DateBucketFormatter.Format(ToOffset(row[1])), 1);
+                    if (bySender != null) Add(bySender, SenderKeyNormalizer.Normalize(row[2] as string, row[3] as string), 1);
+                }), ct);
             }
 
-            var total = counts.Values.Sum();
             scan.WriteTrace(total);
             return new AggregationResult
             {
-                Buckets = TopNBucketSelector.TakeTop(
-                    counts.Select(kv => new AggregationBucket { Label = kv.Key, Count = kv.Value }), args.TopN),
+                Groups = groups.ToDictionary(group => group.Key, group => TopNBucketSelector.TakeTop(
+                    group.Value.Select(kv => new AggregationBucket { Label = kv.Key, Count = kv.Value }), args.TopN)),
                 Total = total,
                 Coverage = scan.Coverage,
             };
+        }
+
+        private static void Add(Dictionary<string, int> counts, string label, int count)
+        {
+            int existing;
+            counts.TryGetValue(label, out existing);
+            counts[label] = existing + count;
         }
 
         /// <summary>The next mailbox-wide operation reads the folder tree again.</summary>
@@ -214,7 +222,8 @@ namespace OutlookAI.Services.Tools
                 // Inbox and Sent Items first: they usually hold the newest
                 // mail, so later folders only need a glance to be ruled out.
                 var primary = PrimaryIds(ct);
-                folders = AllFolders(freshList, scan, ct)
+                var own = string.Equals((scope ?? "").Trim(), "my_mailbox", StringComparison.OrdinalIgnoreCase);
+                folders = (own ? OwnFolders(scan, ct) : AllFolders(freshList, scan, ct))
                     .Where(f => f.IsMail && !_classifier.IsSystemFolder(f.Name, f.ParentName, f.Depth))
                     .OrderBy(f => primary.Contains(f.EntryId) ? 0 : 1)
                     .ToList();
@@ -243,10 +252,21 @@ namespace OutlookAI.Services.Tools
             return subtree.Where((f, i) => i == 0 || f.IsMail).ToList();
         }
 
+        private IReadOnlyList<MailFolder> OwnFolders(Scan scan, CancellationToken ct)
+        {
+            var folders = new List<MailFolder>();
+            try { Walk(_reader.OwnMailbox(), folders, scan, ct); }
+            catch (Exception ex) when (IsOutlookFailure(ex))
+            {
+                throw new MailAccessException("mailbox_unavailable", "Outlook could not list the mail folders: " + ex.Message, ex);
+            }
+            return folders;
+        }
+
         private IReadOnlyList<MailFolder> AllFolders(bool fresh, Scan scan, CancellationToken ct)
         {
             // Waiting here on the UI thread would block the walk being waited for.
-            var wait = Thread.CurrentThread.ManagedThreadId != _marshaller.UiThreadId;
+            var wait = !_ui.OnUiThread;
             if (wait) _folderCache.Walking.Wait(ct);
             try
             {
@@ -373,7 +393,7 @@ namespace OutlookAI.Services.Tools
         }
 
         private IEnumerable<bool> RowSteps(
-            string filter, MailField[] fields, IReadOnlyList<MailFolder> folders, Scan scan, Action<object[]> each)
+            string filter, IReadOnlyList<MailField> fields, IReadOnlyList<MailFolder> folders, Scan scan, Action<MailFolder, object[]> each)
         {
             foreach (var folder in folders)
             {
@@ -390,7 +410,7 @@ namespace OutlookAI.Services.Tools
                             scan.Coverage.FoldersSearched++;
                             break;
                         }
-                        foreach (var row in page) each(row);
+                        foreach (var row in page) each(folder, row);
                         yield return true;
                     }
                 }
@@ -572,35 +592,9 @@ namespace OutlookAI.Services.Tools
             TraceFailure("folder", ex);
         }
 
-        private void Run(IEnumerable<bool> steps, CancellationToken ct)
-        {
-            var step = steps.GetEnumerator();
-            try
-            {
-                while (OnUi(() => RunSlice(step, ct), ct))
-                {
-                    if (ct.WaitHandle.WaitOne(UiGapMs)) ct.ThrowIfCancellationRequested();
-                }
-            }
-            finally
-            {
-                OnUi(() => { step.Dispose(); return true; }, CancellationToken.None);
-            }
-        }
+        private void Run(IEnumerable<bool> steps, CancellationToken ct) => _ui.Run(steps, ct);
 
-        private static bool RunSlice(IEnumerator<bool> step, CancellationToken ct)
-        {
-            var clock = Stopwatch.StartNew();
-            do
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!step.MoveNext()) return false;
-            }
-            while (clock.ElapsedMilliseconds < UiSliceMs);
-            return true;
-        }
-
-        private T OnUi<T>(Func<T> read, CancellationToken ct) => _marshaller.RunAsync(read, ct).GetAwaiter().GetResult();
+        private T OnUi<T>(Func<T> read, CancellationToken ct) => _ui.Get(read, ct);
 
         // Outlook's failures arrive as COMException, but also as the .NET types
         // the runtime maps well-known HRESULTs to (access denied, bad argument,

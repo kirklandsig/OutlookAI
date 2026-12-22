@@ -29,6 +29,9 @@ namespace OutlookAI.Services.Tools
         /// <summary>Every folder of every mailbox, parents before children, one per step.</summary>
         IEnumerable<MailFolder> AllFolders();
 
+        /// <summary>The same for the user's own mailbox only.</summary>
+        IEnumerable<MailFolder> OwnMailbox();
+
         /// <summary>The folder and everything below it. Throws if it cannot be opened.</summary>
         IEnumerable<MailFolder> Subtree(string entryId, string storeId);
 

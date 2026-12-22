@@ -39,6 +39,28 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
+        public async Task RunTurnAsync_TellsTheModelTheDateAndTimeZone()
+        {
+            var fixt = MakeAuth();
+            var fake = new FakeHttpMessageHandler();
+            fake.QueueSse(HttpStatusCode.OK, "data: {\"type\":\"response.completed\"}\n\n");
+            using (fixt.AuthHttp)
+            using (fixt.Auth)
+            using (var chatHttp = new HttpClient(fake))
+            using (var chat = new CodexChatService(fixt.Auth, chatHttp))
+            {
+                chat.Clock = () => new DateTimeOffset(2026, 12, 22, 14, 5, 0, TimeSpan.FromHours(-5));
+                await chat.RunTurnAsync(new ConversationContext { SystemInstructions = "Be brief." }, "hi",
+                    new FakeToolHost(), new CapturingChatEventSink(), CancellationToken.None);
+
+                var instructions = (string)JObject.Parse(Assert.Single(fake.RequestBodies))["instructions"];
+                Assert.StartsWith("Be brief.", instructions);
+                Assert.Contains("Tuesday, December 22, 2026, 14:05 (UTC-05:00 now, Windows time zone " + TimeZoneInfo.Local.Id + ")", instructions);
+                Assert.Contains("2026-12-22T00:00:00-05:00", instructions);
+            }
+        }
+
+        [Fact]
         public async Task RunTurnAsync_SingleRound_NoToolCalls_ReturnsCompleted()
         {
             Config.Model = "gpt-5.5";

@@ -37,6 +37,11 @@ namespace OutlookAI.Services.Tools
         /// constructed without an Explorer reference (compose-only panes).
         /// </summary>
         CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems);
+        // The calendar. These throw MailAccessException when it can't be read.
+        CalendarResult ReadCalendar(CalendarQuery query, CancellationToken ct = default(CancellationToken));
+        AppointmentDetail ReadAppointment(string appointmentId, CancellationToken ct = default(CancellationToken));
+        /// <summary>Opens a filled-in appointment window; only the user can save it.</summary>
+        void OpenNewAppointment(NewAppointment appointment, CancellationToken ct = default(CancellationToken));
     }
 
     public sealed class ComposeStateResult
@@ -106,7 +111,7 @@ namespace OutlookAI.Services.Tools
         public DateTimeOffset? DateFrom { get; set; }
         public DateTimeOffset? DateTo { get; set; }
         public int MaxResults { get; set; } = 25;
-        /// <summary>"current_folder" | "all_mail" | "auto"; default auto.</summary>
+        /// <summary>"current_folder" | "my_mailbox" | "all_mail" | "auto"; default auto.</summary>
         public string Scope { get; set; } = "auto";
         /// <summary>"newest" | "oldest"; default newest.</summary>
         public string SortOrder { get; set; } = "newest";

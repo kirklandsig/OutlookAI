@@ -25,10 +25,11 @@ namespace OutlookAI.Services.Tools
                 var result = surface.AggregateMessages(args, ct);
 
                 var json = new JObject(
-                    new JProperty("buckets", new JArray(result.Buckets.Select(b =>
-                        new JObject(
-                            new JProperty("label", b.Label ?? ""),
-                            new JProperty("count", b.Count))))),
+                    new JProperty("groups", new JObject(result.Groups.Select(group =>
+                        new JProperty(group.Key, new JArray(group.Value.Select(b =>
+                            new JObject(
+                                new JProperty("label", b.Label ?? ""),
+                                new JProperty("count", b.Count)))))))),
                     new JProperty("total", result.Total));
                 result.Coverage.WriteTo(json);
                 return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));

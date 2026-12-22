@@ -88,6 +88,9 @@ namespace OutlookAI.Services
             if (sink == null) sink = new ChatEventSink();
 
             toolHost.BeginTurn();
+            // .NET keeps the time zone Outlook was started in, also after a move.
+            TimeZoneInfo.ClearCachedData();
+            var now = Now(Clock(), TimeZoneInfo.Local);
             context.History.Add(new JObject(
                 new JProperty("type", "message"),
                 new JProperty("role", "user"),
@@ -102,7 +105,7 @@ namespace OutlookAI.Services
                 rounds++;
                 result.RoundsUsed = rounds;
 
-                var body = BuildRunTurnRequest(context);
+                var body = BuildRunTurnRequest(context, now);
                 var bearer = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
                 var status = _auth.GetStatus();
                 var assistantText = new StringBuilder();
@@ -487,7 +490,17 @@ namespace OutlookAI.Services
             new JProperty("role", "assistant"),
             new JProperty("content", text));
 
-        private JObject BuildRunTurnRequest(ConversationContext context)
+        internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.Now;
+
+        // The model has no clock: without this "today" is a guess.
+        internal static string Now(DateTimeOffset now, TimeZoneInfo zone)
+            => "Current date and time: "
+                + now.ToString("dddd, MMMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                + " (UTC" + now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture) + " now, Windows time zone " + zone.Id + "). "
+                + "Work out days such as \"today\" or \"last week\" from this. In the mail tools a day starts at the user's midnight: today is date_from "
+                + now.ToString("yyyy-MM-ddT00:00:00zzz", System.Globalization.CultureInfo.InvariantCulture) + ".";
+
+        private JObject BuildRunTurnRequest(ConversationContext context, string now)
         {
             // One catalog snapshot for the whole request: Update Models can swap
             // Config.ModelCatalog on the UI thread mid-build.
@@ -521,7 +534,7 @@ namespace OutlookAI.Services
 
             return new JObject(
                 new JProperty("model", model),
-                new JProperty("instructions", context.SystemInstructions ?? ""),
+                new JProperty("instructions", ((context.SystemInstructions ?? "") + "\n\n" + now).Trim()),
                 new JProperty("input", new JArray(context.History)),
                 new JProperty("tools", ToolCatalogSchema.BuildResponsesToolsArray(context.IncludeWriteTools)),
                 new JProperty("tool_choice", "auto"),

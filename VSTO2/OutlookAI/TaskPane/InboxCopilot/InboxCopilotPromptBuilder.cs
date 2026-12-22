@@ -22,6 +22,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
             sb.AppendLine("You are the Outlook Inbox Copilot. The user is viewing their mailbox.");
             sb.AppendLine("Help them search, summarize, triage, and act on messages. You have");
             sb.AppendLine("mailbox tools available; prefer one well-targeted tool call over many.");
+            sb.AppendLine("You can also look at their calendar, find free time, and open a filled-in");
+            sb.AppendLine("appointment for them to save. You can't change or delete appointments.");
             sb.AppendLine();
             sb.AppendLine("Current context:");
             sb.Append("- Folder: ").Append(folderName ?? "Inbox");

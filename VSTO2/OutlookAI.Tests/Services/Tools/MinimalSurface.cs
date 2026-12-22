@@ -43,5 +43,11 @@ namespace OutlookAI.Tests.Services.Tools
             => throw new System.NotImplementedException();
         public virtual CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems)
             => throw new System.NotImplementedException();
+        public virtual CalendarResult ReadCalendar(CalendarQuery query, CancellationToken ct = default(CancellationToken))
+            => throw new System.NotImplementedException();
+        public virtual AppointmentDetail ReadAppointment(string appointmentId, CancellationToken ct = default(CancellationToken))
+            => throw new System.NotImplementedException();
+        public virtual void OpenNewAppointment(NewAppointment appointment, CancellationToken ct = default(CancellationToken))
+            => throw new System.NotImplementedException();
     }
 }

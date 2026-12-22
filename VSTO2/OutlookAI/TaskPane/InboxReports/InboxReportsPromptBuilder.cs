@@ -23,7 +23,7 @@ Always:
   outlook_read_messages (bulk) over many outlook_read_message calls.
   Bulk read is 5-10x faster.
 - For sender/day/folder counts (statistics): use
-  outlook_aggregate_messages.
+  outlook_aggregate_messages, with every grouping in one call.
 - For finding which messages to read first: outlook_search_messages
   with date_from / date_to and (optional) from / subject_contains.
 - If a placeholder like ""[name or email]"" or ""[start date]"" is still

@@ -16,9 +16,9 @@ namespace OutlookAI.TaskPane.InboxCopilot
 
         /// <summary>
         /// Build the default chip set for a given selection count.
-        /// Three static chips plus 0 or 2 dynamic chips:
+        /// Four static chips plus 0, 2 or 3 dynamic chips:
         ///   0 selected -> static only
-        ///   1 selected -> static + "Summarize this thread" + "Draft a reply"
+        ///   1 selected -> static + "Summarize this thread" + "Draft a reply" + "Add to calendar"
         ///   2+ selected -> static + "Summarize all selected" + "Triage selected"
         /// </summary>
         public static IReadOnlyList<QuickActionChip> ComputeChipsForSelectionCount(int selectionCount)
@@ -40,6 +40,11 @@ namespace OutlookAI.TaskPane.InboxCopilot
                     Label = "Today's emails",
                     Prompt = "Show me everything I received today, grouped by sender. Highlight anything that looks urgent.",
                 },
+                new QuickActionChip
+                {
+                    Label = "Today's calendar",
+                    Prompt = "What's on my calendar today? List it in order with times and places, and point out overlaps and the next thing coming up.",
+                },
             };
 
             if (selectionCount == 1)
@@ -53,6 +58,11 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     Label = "Draft a reply",
                     Prompt = "Draft a reply to the selected message. Match the tone of the sender.",
+                });
+                list.Add(new QuickActionChip
+                {
+                    Label = "Add to calendar",
+                    Prompt = "Read the selected message and open an appointment for the event in it, with the place, links and registration details in it.",
                 });
             }
             else if (selectionCount >= 2)
