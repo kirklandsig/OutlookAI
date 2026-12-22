@@ -159,8 +159,8 @@ trusted with the ChatGPT account that signs in.
 
 SETTINGS (ALL USERS)
 --------------------
-Settings (the Settings button in the ribbon's AI Assistant group, or the
-gear on the compose pane's Actions tab; admin password, default "admin")
+Settings (the Settings button in the ribbon's AI Assistant group or on the
+compose pane's Actions tab; admin password, default "admin")
 saves the model, reasoning effort, write tools and admin password for
 every user on the machine, in:
 
@@ -213,7 +213,7 @@ MODEL LIST (models.json)
 ------------------------
 The model dropdown and each model's reasoning efforts come from the model
 catalog ChatGPT publishes for the signed-in account. Settings -> AI
-Behavior -> Update Models fetches it and caches it to:
+settings -> Update Models fetches it and caches it to:
 
   C:\ProgramData\OutlookAI\models.json        (shared, every user)
   %LOCALAPPDATA%\OutlookAI\models.json        (per-user fallback)
@@ -302,7 +302,7 @@ OutlookAI can't revoke tokens remotely; rotation is a manual two-step:
    - Enter the OutlookAI admin password.
    - Click "Sign Out" in the ChatGPT Account section.
    - Click "Sign In" and authenticate with the new ChatGPT account.
-   - If the new account is on a different plan, click AI Behavior ->
+   - If the new account is on a different plan, click AI settings ->
      Update Models so the model list matches it (Settings flags a list
      fetched for a different account).
 

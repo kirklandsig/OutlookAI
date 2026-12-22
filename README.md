@@ -41,10 +41,9 @@ SaaS middleware, no telemetry. You get:
 ### 💬 Chat tab (in compose pane)
 
 WebView2-based chat that lives next to the draft you are writing. Streaming
-text, multi-round tool dispatch with visible tool cards, cancellation that
-preserves partial text, and light / dark / high-contrast themes. Per-turn
-reasoning-effort override. Clear, copy-to-clipboard, and Save-as-PDF buttons
-on every assistant message.
+text, multi-round tool dispatch with visible tool cards, and cancellation that
+preserves partial text. Per-turn reasoning-effort override. Copy and Clear
+buttons for the conversation, and a PDF button on every finished answer.
 
 ### 📥 Inbox Copilot (taskpane)
 
@@ -57,10 +56,10 @@ this thread", "draft a reply") and full freeform chat with the entire
 ### 📊 Inbox Reports (taskpane)
 
 A second taskpane focused on generating reports from your mailbox. Six
-default templated chips (action items, top senders, out-of-office digest,
-project status, conversations with a specific person, stats by sender). Each
-chip prompts the model with a structured intent and renders the markdown
-response inline. Save the report as PDF, or export underlying data as Excel.
+report templates: this week's digest, conversation summary, action items,
+project status, email stats and "while I was out". Each one prompts the model
+with a structured intent and renders the markdown response inline. Save the
+report as PDF, or export underlying data as Excel.
 
 ### 📑 Excel and PDF exports
 
@@ -188,10 +187,18 @@ starts, Replace changes nothing and says so. In a new email, a signature that
 Outlook didn't add itself (pasted, or from another add-in) counts as your
 text, and Replace replaces it too.
 
+### 🎨 One look across the add-in
+
+Since v2.4.0 the chat panes, the compose pane, Settings and the image review
+window share one light design: white panels, navy text, blue accents and line
+icons. Suggestions are a list you can fold away, and Settings is split into
+**Account**, **AI settings** and **Updates** tabs. There is no dark theme yet:
+the panes stay light when Office is dark.
+
 ### ⚙️ Settings
 
 **Settings** in the ribbon's AI Assistant group (Home tab, and in compose
-windows) opens a password-gated Settings dialog; so does the gear on the
+windows) opens a password-gated Settings dialog; so does **Settings** on the
 compose pane's Actions tab. The default admin password is `admin`: change it
 in Settings after your first sign-in, since anyone who knows it can change
 these settings. Its choices apply to every user on the machine (saved in
@@ -252,7 +259,7 @@ PDF attachments and images pasted into Rich Text emails aren't handled yet.
 | Save any chat output as PDF | **yes** | no | no | no | no | no | no | no | no | no |
 | Voice (speech-to-text) | **yes** | yes | partial | no | yes | no | no | no | no | no |
 | Per-tool write permissions | **yes** | no | no | no | no | no | no | no | no | no |
-| Telemetry / data leaves your machine | **none** | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Telemetry / data sent to the add-in's maker | **none** | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Outlook desktop (VSTO) | **yes** | yes | yes | partial | yes | no | partial | partial | yes | partial |
 | Auditable code | **yes** | no | no | no | no | no | no | no | no | no |
 
@@ -503,9 +510,10 @@ up; delete that folder too to remove everything.
   time; cut-off answers are reported; updates check the new version before
   replacing the old one.
 - **v2.4.0:** dictation and native replies in Inbox Copilot, chat answers
-  that insert into the email, refreshed panes, and Insert and Replace that
-  keep the signature and quoted email (#15). Dictation works again: OpenAI
-  had retired the old voice format. By @Lyric71 (#17), with fixes on top.
+  that insert into the email, a new look for the panes and Settings, and
+  Insert and Replace that keep the signature and quoted email (#15).
+  Dictation works again: OpenAI had retired the old voice format. By @Lyric71
+  (#17), with fixes on top.
 - **v2.5.0:** the calendar: what's on, free time, and emails turned into
   filled-in appointments (#16). Statistics read the mail once instead of once
   per table, and **Email stats** covers your own mailbox. The assistant knows
@@ -513,6 +521,7 @@ up; delete that folder too to remove everything.
 
 **Known gaps / explicit follow-ups:**
 
+- A dark theme for the panes.
 - Multi-sheet Excel workbooks.
 - PDF page numbers, footer, table of contents, embedded images.
 - Settings UI for picking a custom Reports folder.
