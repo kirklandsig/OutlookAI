@@ -27,7 +27,9 @@ SaaS middleware, no telemetry. You get:
 - **Excel and PDF exports**: model-callable export tools plus a per-message
   Save as PDF button. Files land in `Documents\OutlookAI\Reports\` with
   `Open` / `Show in folder`.
-- **16 Outlook tools** the model can call (12 always on + 4 admin-gated
+- **Calendar**: ask what is on, find free time, and turn an email into a
+  filled-in appointment that you check and save.
+- **20 Outlook tools** the model can call (16 always on + 4 admin-gated
   safe writes; no send / delete / move tools by design).
 - **Voice transcription** from the same ChatGPT credential.
 - **In-app updates and a live model list**: admins install new releases and
@@ -50,7 +52,7 @@ Open the AI Assistant taskpane on any Outlook explorer window and the same
 chat surface attaches to your inbox. Highlighting one or more messages feeds
 them into the context. Quick-action chips for common workflows ("summarize
 this thread", "draft a reply") and full freeform chat with the entire
-16-tool mailbox surface.
+20-tool surface, including your calendar.
 
 ### 📊 Inbox Reports (taskpane)
 
@@ -90,9 +92,9 @@ Every assistant message gets a small button that exports just that message —
 the markdown the chat is showing, not the rendered HTML — to PDF. One click,
 no model round-trip.
 
-### 🛠 16 model-callable Outlook tools
+### 🛠 20 model-callable Outlook tools
 
-**Always on (12):**
+**Always on (16):**
 
 - `outlook_get_current_compose_state`
 - `outlook_get_current_selection`
@@ -101,11 +103,15 @@ no model round-trip.
 - `outlook_read_message`
 - `outlook_read_messages` (bulk)
 - `outlook_count_messages`
-- `outlook_aggregate_messages` (group + top-N)
+- `outlook_aggregate_messages` (senders, days and folders in one pass)
 - `outlook_list_recent_threads_with`
 - `outlook_export_excel`
 - `outlook_export_pdf`
 - `outlook_export_search_results` (complete list to Excel)
+- `outlook_search_calendar`
+- `outlook_read_appointment`
+- `outlook_find_free_time`
+- `outlook_new_appointment` (opens it filled in; only you can save it)
 
 **Admin-gated safe writes (4):**
 
@@ -117,6 +123,22 @@ no model round-trip.
 By design there is no `send`, `delete`, `move-to-deleted`, or
 permanent-mutation tool. The admin password gates which write tools, if any,
 the model can call.
+
+### 📅 Calendar
+
+Ask in any chat pane: "What's on tomorrow?", "When am I free for an hour next
+week?", "When did I last meet with Jane?". Select an email about a webinar or
+a meeting and press **Add to calendar**: an appointment opens with the time
+(converted from the time zone in the email), place, links and registration
+details filled in, and the answer names what is already in your calendar then.
+
+- Nothing is in your calendar until you press **Save & Close**. The assistant
+  can't change or delete appointments, and invites nobody.
+- It reads your own calendar. To ask about a shared one, open that calendar in
+  Outlook first and say so.
+- Appointments, including private ones, are sent to ChatGPT when a question
+  needs them, the same way email text is. The search covers subject, place,
+  organizer and attendees, not the notes.
 
 ### 🎙 Dictation and native replies
 
@@ -220,7 +242,7 @@ PDF attachments and images pasted into Rich Text emails aren't handled yet.
 | Price | **$0** (BYO ChatGPT sub) | $7-$15/user/mo | $9.95-$32.95/mo | $29-$89/mo | $10-$20/mo | $9.99-$29/mo | $4.99-$22.99/mo | $19-$39/mo | enterprise (POA) | $7-$36/mo |
 | Source code | **MIT, public** | closed | closed | closed | closed | closed | closed | closed | closed | closed |
 | OAuth via your own ChatGPT sub | **yes** | no | no | no | no | no | no | no | no | no |
-| Tool calling on real mailbox data | **16 tools** | partial | partial | no | partial | no | no | no | yes (proprietary) | partial |
+| Tool calling on real mailbox data | **20 tools** | partial | partial | no | partial | no | no | no | yes (proprietary) | partial |
 | Runs entirely in-process (no proxy) | **yes** | no | no | no | no | no | no | no | no | no |
 | Inbox Copilot taskpane | **yes** | no | no | no | no | no | no | partial | partial | no |
 | Inbox Reports + Excel/PDF export | **yes** | no | no | no | no | no | no | no | partial | no |
@@ -304,7 +326,7 @@ Outlook.exe
 
 CodexChatService
   └── OutlookToolHost / ToolDispatcher
-        └── 16 IOutlookTool implementations
+        └── 20 IOutlookTool implementations
               ├── LiveOutlookSurface (Outlook COM)
               └── Services/Export
                     ├── ExcelWorkbookBuilder       (ClosedXML)
@@ -329,6 +351,9 @@ Key components:
   — every mailbox-wide search, count, aggregate and export: bulk folder
   reads through Outlook's Table API, in short slices on the UI thread, with
   unreadable folders reported instead of skipped.
+- `Services/Tools/CalendarEngine.cs` — reads a period of the calendar the same
+  way; `OutlookCalendarReader.cs` is its Outlook side and `FreeTime.cs` finds
+  the gaps.
 - `Services/Export/ExcelWorkbookBuilder.cs`,
   `Services/Export/ExcelCellCoercer.cs` — ClosedXML Excel construction.
 - `Services/Export/PdfRenderer.cs`,
@@ -478,6 +503,10 @@ up; delete that folder too to remove everything.
   that insert into the email, refreshed panes, and Insert and Replace that
   keep the signature and quoted email (#15). Dictation works again: OpenAI
   had retired the old voice format. By @Lyric71 (#17), with fixes on top.
+- **v2.5.0:** the calendar: what's on, free time, and emails turned into
+  filled-in appointments (#16). Statistics read the mail once instead of once
+  per table, and **Email stats** covers your own mailbox. The assistant knows
+  today's date.
 
 **Known gaps / explicit follow-ups:**
 
