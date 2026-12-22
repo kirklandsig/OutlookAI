@@ -30,6 +30,9 @@ namespace OutlookAI.TaskPane.Chat
         private readonly ConversationStore _store;
         private readonly Func<string> _composerSystemPrompt;
         private readonly ExportBridge _exportBridge;
+        private readonly Func<string, bool> _insert;
+        private readonly System.Collections.Generic.Dictionary<string, string> _replies =
+            new System.Collections.Generic.Dictionary<string, string>();
 
         private WebView2 _webView;
         private CancellationTokenSource _activeCts;
@@ -44,8 +47,9 @@ namespace OutlookAI.TaskPane.Chat
             CodexChatService chat,
             IToolHost toolHost,
             LiveOutlookSurface surface,
-            ConversationStore store)
+            ConversationStore store, Func<string, bool> insert = null)
         {
+            _insert = insert;
             _hostContainer = hostContainer ?? throw new ArgumentNullException(nameof(hostContainer));
             _chat = chat ?? throw new ArgumentNullException(nameof(chat));
             _toolHost = toolHost ?? throw new ArgumentNullException(nameof(toolHost));
@@ -128,12 +132,28 @@ namespace OutlookAI.TaskPane.Chat
         {
             try
             {
+                if (e.Source != "https://" + WebView2Bootstrap.VirtualHost + "/index.html") return;
                 var json = e.TryGetWebMessageAsString();
                 TraceLog.Write("WebMessageReceived: " + (json?.Length > 80 ? json.Substring(0, 80) + "..." : json), "ChatController");
                 if (string.IsNullOrEmpty(json)) return;
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "insertReply")
+                {
+                    string id = (string)payload?["id"];
+                    if (!_isDisposed && !_turnInFlight && _hostContainer.Visible && id != null &&
+                        _replies.TryGetValue(id, out string body) && _insert != null)
+                    {
+                        if (_insert(body))
+                        {
+                            _replies.Remove(id);
+                            _ = RunScript("outlookai.replyInserted(" + JsString(id) + ");");
+                        }
+                        else _ = RunScript("outlookai.showError('Open an editable Outlook message first.');");
+                    }
+                    return;
+                }
                 _ = HandleHostMessageAsync(type, payload);
             }
             catch (Exception ex)
@@ -167,6 +187,7 @@ namespace OutlookAI.TaskPane.Chat
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        _replies.Clear();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;
@@ -288,7 +309,11 @@ namespace OutlookAI.TaskPane.Chat
                     _store.Append(ctx.History[i]);
                 }
 
+                bool canInsert = _insert != null && result.StopReason == StopReason.Completed &&
+                    !string.IsNullOrWhiteSpace(result.FinalAssistantText);
+                if (canInsert) _replies[assistantId] = result.FinalAssistantText;
                 var opts = new JObject(
+                    new JProperty("canInsert", canInsert),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +

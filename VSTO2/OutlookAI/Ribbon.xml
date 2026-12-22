@@ -78,5 +78,20 @@
 				</group>
 			</tab>
 		</tabs>
+		<!-- Replies in the Explorer reading pane use a contextual Message tab. -->
+		<contextualTabs>
+			<tabSet idMso="TabComposeTools">
+				<tab idMso="TabMessage">
+					<group id="AIAssistantInlineGroup" label="AI Assistant">
+						<button id="btnAIAssistantInline" label="AI Assistant" size="large"
+								onAction="OnAIAssistantClick" imageMso="SmartArtChangeColorsGallery"
+								supertip="Dictate instructions and draft directly in your current reply." />
+						<button id="btnSettingsInline" label="Settings" size="large"
+								onAction="OnSettingsClick" imageMso="CurrentViewSettings"
+								supertip="Open OutlookAI settings." />
+					</group>
+				</tab>
+			</tabSet>
+		</contextualTabs>
 	</ribbon>
 </customUI>

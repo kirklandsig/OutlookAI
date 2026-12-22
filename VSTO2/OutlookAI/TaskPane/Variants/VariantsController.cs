@@ -184,6 +184,34 @@ namespace OutlookAI.TaskPane.Variants
             _host.Controls.Add(_btnCancel);
             _host.Controls.Add(_lblStatus);
             _host.Controls.Add(_cardsPanel);
+            lblIntent.Text = "Writing direction";
+            lblIntent.Font = OfficeStyle.Title;
+            lblIntent.ForeColor = OfficeStyle.Ink;
+            lblIntent.Location = new Point(11, 14);
+            _txtIntent.BorderStyle = BorderStyle.FixedSingle;
+            lblCount.Location = new Point(13, 137);
+            _numCount.Location = new Point(63, 134);
+            lblReasoning.Location = new Point(130, 137);
+            _cmbReasoning.Location = new Point(180, 134);
+            OfficeStyle.ButtonStyle(_btnGenerate, true);
+            OfficeStyle.ButtonStyle(_btnRegenerateAll);
+            OfficeStyle.ButtonStyle(_btnCancel);
+            _cardsPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            Action arrange = () =>
+            {
+                int width = Math.Max(259, _host.ClientSize.Width - 28);
+                _txtIntent.SetBounds(14, 51, width, 70);
+                _cmbReasoning.Width = width - 166;
+                _btnGenerate.SetBounds(14, 173, 96, 32);
+                _btnRegenerateAll.SetBounds(118, 173, 133, 32);
+                _btnCancel.SetBounds(118, 173, 133, 32);
+                _lblStatus.SetBounds(14, 216, width, 32);
+                _cardsPanel.SetBounds(14, 251, width, Math.Max(120, _host.ClientSize.Height - 264));
+                foreach (Control card in _cardsPanel.Controls) card.Width = Math.Max(232, width - 21);
+            };
+            _btnCancel.VisibleChanged += (s, e) => _btnRegenerateAll.Visible = !_btnCancel.Visible;
+            _host.ClientSizeChanged += (s, e) => arrange();
+            arrange();
 
             _host.ResumeLayout();
         }
@@ -487,6 +515,26 @@ namespace OutlookAI.TaskPane.Variants
             card.Controls.Add(btnReplace);
             card.Controls.Add(btnRegen);
             card.Controls.Add(lblRationale);
+            card.BorderStyle = BorderStyle.None;
+            card.BackColor = OfficeStyle.Canvas;
+            card.Size = new Size(Math.Max(232, _cardsPanel.Width - 21), 193);
+            card.Margin = new Padding(0, 0, 0, 12);
+            lblTone.BackColor = OfficeStyle.Canvas;
+            lblTone.ForeColor = OfficeStyle.Accent;
+            lblTone.Font = OfficeStyle.Strong;
+            lblTone.Location = new Point(6, 10);
+            lblChars.Location = new Point(card.Width - 74, 12);
+            lblChars.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+            lblPreview.SetBounds(12, 38, card.Width - 24, 63);
+            lblRationale.SetBounds(12, 104, card.Width - 24, 36);
+            lblRationale.Font = new Font("Segoe UI", 8.5F);
+            lblPreview.Anchor = lblRationale.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            OfficeStyle.ButtonStyle(btnInsert, true);
+            OfficeStyle.ButtonStyle(btnReplace);
+            OfficeStyle.ButtonStyle(btnRegen);
+            btnInsert.SetBounds(8, 150, 57, 31);
+            btnReplace.SetBounds(69, 150, 69, 31);
+            btnRegen.SetBounds(142, 150, 87, 31);
             return card;
         }
 

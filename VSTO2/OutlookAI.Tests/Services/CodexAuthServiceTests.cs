@@ -28,6 +28,22 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
+        public async Task ExpiredIsoTimestampIsRecognizedOnFrenchWindows()
+        {
+            var culture = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+                File.WriteAllText(_authPath, "{\"tokens\":{\"access_token\":\"expired\"," +
+                    "\"access_token_expires_at\":\"2020-12-17T09:00:00.0000000+08:00\"}}");
+                using (var http = new HttpClient(new FakeHttpMessageHandler()))
+                using (var svc = new CodexAuthService(_authPath, http))
+                    await Assert.ThrowsAsync<NotSignedInException>(() => svc.GetAccessTokenAsync());
+            }
+            finally { Thread.CurrentThread.CurrentCulture = culture; }
+        }
+
+        [Fact]
         public void GetStatus_ReturnsUnauthenticated_WhenNoAuthFile()
         {
             using (var http = new HttpClient(new FakeHttpMessageHandler()))

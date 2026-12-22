@@ -13,7 +13,7 @@ namespace OutlookAI.Tests
         private static XDocument Served(string ribbonId) => XDocument.Parse(new Ribbon().GetCustomUI(ribbonId));
 
         private static string RibbonIdFor(string tab) =>
-            tab == "TabMail" ? "Microsoft.Outlook.Explorer"
+            tab == "TabMail" || tab == "TabMessage" ? "Microsoft.Outlook.Explorer"
             : tab == "TabReadMessage" ? "Microsoft.Outlook.Mail.Read"
             : "Microsoft.Outlook.Mail.Compose";
 
@@ -27,6 +27,7 @@ namespace OutlookAI.Tests
         [Theory]
         [InlineData("TabMail")]
         [InlineData("TabNewMailMessage")]
+        [InlineData("TabMessage")]
         [InlineData("TabReadMessage")]
         public void SettingsButton_IsInTheAiAssistantGroup(string tab)
         {
@@ -52,6 +53,15 @@ namespace OutlookAI.Tests
             Assert.NotNull(item);
             Assert.Equal("Clean up images → PDF", (string)item.Attribute("label"));
             Assert.Equal("PictureCrop", (string)item.Attribute("imageMso"));
+        }
+
+        [Fact]
+        public void InlineMessageTab_UsesExplorerComposeTools()
+        {
+            var group = AiAssistantGroup("TabMessage");
+            Assert.Equal("TabComposeTools", (string)group.Parent.Parent.Attribute("idMso"));
+            Assert.Equal(Ui + "contextualTabs", group.Parent.Parent.Parent.Name);
+            Assert.Contains(group.Elements(Ui + "button"), b => (string)b.Attribute("onAction") == "OnAIAssistantClick");
         }
 
         [Fact]
