@@ -30,6 +30,9 @@ namespace OutlookAI.TaskPane.Chat
         private readonly ConversationStore _store;
         private readonly Func<string> _composerSystemPrompt;
         private readonly ExportBridge _exportBridge;
+        private readonly Func<string, string> _insert;   // text -> why it failed, or null
+        private readonly System.Collections.Generic.Dictionary<string, string> _replies =
+            new System.Collections.Generic.Dictionary<string, string>();
 
         private WebView2 _webView;
         private CancellationTokenSource _activeCts;
@@ -44,8 +47,9 @@ namespace OutlookAI.TaskPane.Chat
             CodexChatService chat,
             IToolHost toolHost,
             LiveOutlookSurface surface,
-            ConversationStore store)
+            ConversationStore store, Func<string, string> insert = null)
         {
+            _insert = insert;
             _hostContainer = hostContainer ?? throw new ArgumentNullException(nameof(hostContainer));
             _chat = chat ?? throw new ArgumentNullException(nameof(chat));
             _toolHost = toolHost ?? throw new ArgumentNullException(nameof(toolHost));
@@ -59,8 +63,8 @@ namespace OutlookAI.TaskPane.Chat
                 "You are an AI assistant embedded in Microsoft Outlook's compose window. "
                 + "Help the user understand, draft, and revise the email in front of them. "
                 + "You have mailbox tools available for context (read other messages, search, "
-                + "list folders). Prefer one focused tool call over many. Reply concisely; "
-                + "the user is busy.";
+                + "list folders). Prefer one focused tool call over many. "
+                + MarkdownText.EmailTextRule + " Reply concisely; the user is busy.";
             Config.AiSettingsChanged += OnAiSettingsChanged;
         }
 
@@ -128,12 +132,29 @@ namespace OutlookAI.TaskPane.Chat
         {
             try
             {
+                if (e.Source != "https://" + WebView2Bootstrap.VirtualHost + "/index.html") return;
                 var json = e.TryGetWebMessageAsString();
                 TraceLog.Write("WebMessageReceived: " + (json?.Length > 80 ? json.Substring(0, 80) + "..." : json), "ChatController");
                 if (string.IsNullOrEmpty(json)) return;
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "insertReply")
+                {
+                    string id = (string)payload?["id"];
+                    if (!_isDisposed && !_turnInFlight && _hostContainer.Visible && id != null &&
+                        _replies.TryGetValue(id, out string body) && _insert != null)
+                    {
+                        var problem = _insert(body);
+                        if (problem == null)
+                        {
+                            _replies.Remove(id);
+                            _ = RunScript("outlookai.replyInserted(" + JsString(id) + ");");
+                        }
+                        else _ = RunScript("outlookai.showError(" + JsString(problem) + ");");
+                    }
+                    return;
+                }
                 _ = HandleHostMessageAsync(type, payload);
             }
             catch (Exception ex)
@@ -167,6 +188,9 @@ namespace OutlookAI.TaskPane.Chat
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        // The answer being written would come back without its beginning.
+                        if (_turnInFlight) break;
+                        _replies.Clear();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;
@@ -288,7 +312,11 @@ namespace OutlookAI.TaskPane.Chat
                     _store.Append(ctx.History[i]);
                 }
 
+                bool canInsert = _insert != null && result.StopReason == StopReason.Completed &&
+                    !string.IsNullOrWhiteSpace(result.FinalAssistantText);
+                if (canInsert) _replies[assistantId] = MarkdownText.ToPlain(result.FinalAssistantText);
                 var opts = new JObject(
+                    new JProperty("canInsert", canInsert),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +

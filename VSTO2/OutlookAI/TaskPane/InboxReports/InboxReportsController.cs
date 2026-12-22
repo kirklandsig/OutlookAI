@@ -151,6 +151,8 @@ namespace OutlookAI.TaskPane.InboxReports
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        // The answer being written would come back without its beginning.
+                        if (_turnInFlight) break;
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;

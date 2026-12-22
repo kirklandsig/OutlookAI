@@ -26,8 +26,8 @@ namespace OutlookAI.TaskPane.Variants
         private readonly CodexChatService _chat;
         private readonly IToolHost _toolHost;
         private readonly LiveOutlookSurface _surface;
-        private readonly Func<string, bool> _insertCallback;   // body -> success
-        private readonly Func<string, bool> _replaceCallback;  // body -> success
+        private readonly Func<string, string> _insertCallback;   // body -> why it failed, or null
+        private readonly Func<string, string> _replaceCallback;  // body -> why it failed, or null
         private readonly VariantStore _store = new VariantStore();
         private readonly VariantParser _parser = new VariantParser();
 
@@ -50,8 +50,8 @@ namespace OutlookAI.TaskPane.Variants
             CodexChatService chat,
             IToolHost toolHost,
             LiveOutlookSurface surface,
-            Func<string, bool> insertCallback,
-            Func<string, bool> replaceCallback)
+            Func<string, string> insertCallback,
+            Func<string, string> replaceCallback)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _chat = chat ?? throw new ArgumentNullException(nameof(chat));
@@ -184,6 +184,33 @@ namespace OutlookAI.TaskPane.Variants
             _host.Controls.Add(_btnCancel);
             _host.Controls.Add(_lblStatus);
             _host.Controls.Add(_cardsPanel);
+            lblIntent.Text = "Writing direction";
+            lblIntent.Font = OfficeStyle.Title;
+            lblIntent.ForeColor = OfficeStyle.Ink;
+            lblIntent.Location = new Point(11, 14);
+            _txtIntent.BorderStyle = BorderStyle.FixedSingle;
+            lblCount.Location = new Point(13, 137);
+            _numCount.Location = new Point(63, 134);
+            lblReasoning.Location = new Point(130, 137);
+            _cmbReasoning.Location = new Point(180, 134);
+            OfficeStyle.ButtonStyle(_btnGenerate, true);
+            OfficeStyle.ButtonStyle(_btnRegenerateAll);
+            OfficeStyle.ButtonStyle(_btnCancel);
+            _cardsPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            Action arrange = () =>
+            {
+                int width = Math.Max(259, _host.ClientSize.Width - 28);
+                _txtIntent.SetBounds(14, 51, width, 70);
+                _cmbReasoning.Width = width - 166;
+                _btnGenerate.SetBounds(14, 173, 96, 32);
+                _btnRegenerateAll.SetBounds(118, 173, 133, 32);
+                _btnCancel.SetBounds(118, 173, 133, 32);
+                _lblStatus.SetBounds(14, 216, width, 32);
+                _cardsPanel.SetBounds(14, 251, width, Math.Max(120, _host.ClientSize.Height - 264));
+                foreach (Control card in _cardsPanel.Controls) card.Width = Math.Max(232, width - 21);
+            };
+            _host.ClientSizeChanged += (s, e) => arrange();
+            arrange();
 
             _host.ResumeLayout();
         }
@@ -217,6 +244,13 @@ namespace OutlookAI.TaskPane.Variants
             PopulateReasoningChoices(_cmbReasoning.SelectedItem as string);
         }
 
+        // The two share one place.
+        internal void ShowCancel(bool generating)
+        {
+            _btnCancel.Visible = generating;
+            _btnRegenerateAll.Visible = !generating;
+        }
+
         private void OnGenerateClick(object sender, EventArgs e)
         {
             _ = GenerateAsync(replace: true);
@@ -237,7 +271,7 @@ namespace OutlookAI.TaskPane.Variants
             _generating = true;
             _activeCts = new CancellationTokenSource();
             SetUiEnabled(false);
-            _btnCancel.Visible = true;
+            ShowCancel(true);
             SetStatus("Generating...", isError: false);
 
             TurnResult result = null;
@@ -371,7 +405,7 @@ namespace OutlookAI.TaskPane.Variants
             {
                 _generating = false;
                 SetUiEnabled(true);
-                _btnCancel.Visible = false;
+                ShowCancel(false);
                 _activeCts?.Dispose();
                 _activeCts = null;
             }
@@ -438,10 +472,8 @@ namespace OutlookAI.TaskPane.Variants
             };
             btnInsert.Click += (s, e) =>
             {
-                if (_insertCallback?.Invoke(variant.Body ?? "") ?? false)
-                {
-                    SetStatus("Inserted variant: " + variant.Tone, false);
-                }
+                var problem = _insertCallback(variant.Body ?? "");
+                SetStatus(problem ?? "Inserted variant: " + variant.Tone, problem != null);
             };
 
             var btnReplace = new Button
@@ -454,10 +486,8 @@ namespace OutlookAI.TaskPane.Variants
             };
             btnReplace.Click += (s, e) =>
             {
-                if (_replaceCallback?.Invoke(variant.Body ?? "") ?? false)
-                {
-                    SetStatus("Replaced body with variant: " + variant.Tone, false);
-                }
+                var problem = _replaceCallback(variant.Body ?? "");
+                SetStatus(problem ?? "Replaced body with variant: " + variant.Tone, problem != null);
             };
 
             var btnRegen = new Button
@@ -487,6 +517,26 @@ namespace OutlookAI.TaskPane.Variants
             card.Controls.Add(btnReplace);
             card.Controls.Add(btnRegen);
             card.Controls.Add(lblRationale);
+            card.BorderStyle = BorderStyle.None;
+            card.BackColor = OfficeStyle.Canvas;
+            card.Size = new Size(Math.Max(232, _cardsPanel.Width - 21), 193);
+            card.Margin = new Padding(0, 0, 0, 12);
+            lblTone.BackColor = OfficeStyle.Canvas;
+            lblTone.ForeColor = OfficeStyle.Accent;
+            lblTone.Font = OfficeStyle.Strong;
+            lblTone.Location = new Point(6, 10);
+            lblChars.Location = new Point(card.Width - 74, 12);
+            lblChars.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+            lblPreview.SetBounds(12, 38, card.Width - 24, 63);
+            lblRationale.SetBounds(12, 104, card.Width - 24, 36);
+            lblRationale.Font = new Font("Segoe UI", 8.5F);
+            lblPreview.Anchor = lblRationale.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            OfficeStyle.ButtonStyle(btnInsert, true);
+            OfficeStyle.ButtonStyle(btnReplace);
+            OfficeStyle.ButtonStyle(btnRegen);
+            btnInsert.SetBounds(8, 150, 57, 31);
+            btnReplace.SetBounds(69, 150, 69, 31);
+            btnRegen.SetBounds(142, 150, 87, 31);
             return card;
         }
 

@@ -17,7 +17,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
     /// to LiveOutlookSurface so outlook_get_current_selection can read
     /// Explorer.Selection.
     /// </summary>
-    public partial class InboxCopilotPane : UserControl
+    public partial class InboxCopilotPane : UserControl, IHideAware
     {
         private Outlook.Explorer _explorer;
         private LiveOutlookSurface _surface;
@@ -34,6 +34,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 this.VisibleChanged += (s, e) => TraceLog.Write("VisibleChanged Visible=" + this.Visible, "InboxCopilotPane");
             }
         }
+
+        public void OnHidden() => _controller?.OnHidden();
 
         private CodexChatService ChatService
             => Globals.ThisAddIn != null ? Globals.ThisAddIn.ChatService : null;

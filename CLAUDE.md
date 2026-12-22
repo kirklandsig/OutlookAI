@@ -104,6 +104,15 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
   MSBuild generates, while the test host generates its own. A package bump
   that changes an assembly version can pass every test and still fail in
   Outlook (System.IO.Packaging 6.0.1 breaks ClosedXML).
+- Change an open email only through `WordDraft` (Word editor): setting
+  `MailItem.Body` drops the signature, its images and the quoted thread. The
+  hidden bookmarks `_MailAutoSig` and `_MailOriginal` mark where they start.
+  Try changes there in a real Word document; fakes don't show Word's quirks.
+- Text for a reply belongs to one email: `ReplyActions` binds it to the
+  selection it started from. An inline forward looks like an inline reply to
+  Outlook, so `ExplorerReplyWindow` checks who the draft is addressed to.
+- Record only through `DictationRecorder`. A control inside a task pane isn't
+  told when the pane is hidden; `IHideAware` is.
 - WinForms buttons need explicit `ForeColor`/`BackColor` and
   `UseVisualStyleBackColor = false`; Windows Server 2025 renders them blank
   otherwise.

@@ -38,6 +38,15 @@
   var $ctxRecipients = document.getElementById('ctxRecipients');
   var $ctxThread = document.getElementById('ctxThread');
   var $quickActions = document.getElementById('quickActions');
+  var $actions = document.getElementById('inboxActions');
+  var $mic = document.getElementById('btnMic');
+  var $reply = document.getElementById('btnReplyAi');
+  var $replyAll = document.getElementById('btnReplyAllAi');
+  var $status = document.getElementById('inboxStatus');
+  var canReply = false;
+  var $suggestions = document.getElementById('suggestions');
+  var $title = document.getElementById('workspaceTitle');
+  var $hint = document.getElementById('composeHint');
 
   // -- Bridge to host ----------------------------------------------
   function postToHost(obj) {
@@ -387,6 +396,7 @@
   // -- Public API --------------------------------------------------
   var api = {
     appendUserMessage: function(text) {
+      $suggestions.open = false;
       var node = elt('div', 'msg msg-user');
       var content = elt('div', 'msg-content');
       content.innerHTML = renderMarkdown(text);
@@ -438,8 +448,30 @@
       entry.container.classList.remove('is-streaming');
       if (opts.stopped) entry.container.classList.add('msg-stopped');
       if (opts.error) entry.container.classList.add('msg-error');
+      if (opts.canInsert && !opts.error && !opts.stopped && !entry.insertButton) {
+        var insert = elt('button', 'btn insert-reply');
+        insert.type = 'button';
+        // Names who gets it: the chat may have been about another email before.
+        var to = opts.replyGoesTo || '';
+        insert.textContent = $actions.hidden ? 'Insert into message' : 'Insert into reply' +
+          (to ? ' to ' + (to.length > 28 ? to.slice(0, 27) + '\u2026' : to) : '');
+        insert.title = $actions.hidden ? 'Insert above your draft' :
+          'Insert in the open reply or open a reply to the original sender';
+        insert.addEventListener('click', function() {
+          if (!$input.disabled) postToHost({ type: 'insertReply', payload: { id: id } });
+        });
+        entry.insertButton = insert;
+        entry.container.appendChild(insert);
+      }
       resetExportButton(id);
       scrollToBottom();
+    },
+
+    replyInserted: function(id) {
+      var entry = assistantMessages[id];
+      if (!entry || !entry.insertButton) return;
+      entry.insertButton.disabled = true;
+      entry.insertButton.textContent = 'Inserted';
     },
 
     // Compact "working on it" status line. Replaces the previous verbose
@@ -578,13 +610,41 @@
       scrollToBottom();
     },
 
+    enableInboxActions: function() {
+      $title.textContent = 'Inbox assistant';
+      $mic.hidden = false;
+      $hint.hidden = true;
+      $actions.hidden = false;
+      $input.placeholder = 'Ask a question or dictate reply instructions…';
+      $reply.disabled = $replyAll.disabled = !canReply;
+    },
+
+    inboxStatus: function(state, message, words) {
+      var listening = state === 'recording';
+      var busy = state === 'busy';
+      if (words) $input.value = ($input.value.trim() + ' ' + words).trim();
+      if (state === 'done') $input.value = '';
+      $status.textContent = message;
+      $mic.setAttribute('aria-pressed', String(listening));
+      $mic.title = listening ? 'Stop dictation' : 'Start dictation';
+      $mic.setAttribute('aria-label', $mic.title);
+      window.outlookai.setComposerEnabled(!listening && !busy, busy);
+      $mic.disabled = busy;
+      $reply.disabled = $replyAll.disabled = busy || !canReply;
+    },
+
     setComposerEnabled: function(enabled, isStopVisible) {
       $input.disabled = !enabled;
       $btnSend.disabled = !enabled;
       $btnSend.hidden = !!isStopVisible;
       $btnStop.hidden = !isStopVisible;
-      $btnClear.disabled = !enabled && !isStopVisible;
+      // Not while an answer is written: its rest would bring the message back.
+      $btnClear.disabled = !enabled;
       $btnCopy.disabled = false; // always allow copy
+      if (!$actions.hidden) {
+        $mic.disabled = !enabled;
+        $reply.disabled = $replyAll.disabled = !enabled || !canReply;
+      }
       if (enabled) $input.focus();
     },
 
@@ -606,6 +666,7 @@
         } catch (e) { /* best-effort */ }
       }
       $messages.innerHTML = '';
+      $suggestions.open = true;
       assistantMessages = {};
       toolCards = {};
     },
@@ -624,19 +685,28 @@
       //   Compose shape:  { subject, recipients, thread }
       // Disambiguate by checking for ctx.folder.
       if (ctx.folder !== undefined) {
+        canReply = !!ctx.selection && ctx.selection.count === 1;
+        $replyAll.hidden = !!ctx.inlineReply;
+        $reply.querySelector('span').textContent = ctx.inlineReply ? 'Draft in current reply' : 'Reply with AI';
+        $reply.title = ctx.inlineReply ? 'Insert above your text and keep the current recipients' :
+          'Open a reply for review in Outlook';
+        $title.textContent = ctx.inlineReply ? 'Reply assistant' : 'Inbox assistant';
+        $reply.disabled = $replyAll.disabled = $mic.disabled || !canReply;
         var unread = (ctx.unread_count != null) ? (' (' + ctx.unread_count + ' unread)') : '';
-        $ctxSubject.textContent = 'In: ' + ctx.folder + unread;
+        $ctxSubject.textContent = ctx.folder + unread;
         if (ctx.selection && ctx.selection.count > 0) {
           if (ctx.selection.count === 1) {
-            $ctxRecipients.textContent = 'Selected: ' + (ctx.selection.subject || '') +
-              (ctx.selection.from ? (' \u2014 ' + ctx.selection.from) : '');
+            $ctxSubject.textContent = ctx.selection.subject || 'No subject';
+            $ctxRecipients.textContent = ctx.selection.from || ctx.folder;
           } else {
             $ctxRecipients.textContent = 'Selected: ' + ctx.selection.count + ' messages';
           }
         } else {
           $ctxRecipients.textContent = '';
         }
-        $ctxThread.textContent = '';
+        $ctxThread.textContent = canReply ? ctx.folder + unread : '';
+        $ctxSubject.title = $ctxSubject.textContent;
+        $ctxRecipients.title = $ctxRecipients.textContent;
         return;
       }
       // Compose shape (Phase 2 behaviour unchanged).
@@ -662,14 +732,24 @@
     setQuickActions: function(chips, options) {
       if (!$quickActions) return;
       var autoSubmit = !(options && options.autoSubmit === false);
+      $suggestions.hidden = !chips || !chips.length;
+      if (!autoSubmit) {
+        $title.textContent = 'Inbox reports';
+        $ctxSubject.textContent = 'Build a report';
+        $ctxRecipients.textContent = 'Choose a template, then edit the request.';
+        document.getElementById('suggestionTitle').textContent = 'Report templates';
+        $input.placeholder = 'Describe the report you need…';
+        $hint.hidden = true;
+      }
       while ($quickActions.firstChild) $quickActions.removeChild($quickActions.firstChild);
       (chips || []).forEach(function(chip) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'qa-chip';
-        btn.textContent = chip.label;
+        btn.textContent = chip.label.replace(/^[^a-zA-Z0-9]+\s+/, '');
         btn.title = chip.prompt;
         btn.addEventListener('click', function() {
+          if ($input.disabled) return;
           $input.value = chip.prompt;
           if (autoSubmit) {
             sendInput();
@@ -704,7 +784,7 @@
       while ($reasoning.firstChild) $reasoning.removeChild($reasoning.firstChild);
       var def = document.createElement('option');
       def.value = '';
-      def.textContent = '(from Settings)';
+      def.textContent = 'Default effort';
       $reasoning.appendChild(def);
       (opts || []).forEach(function(name) {
         var el = document.createElement('option');
@@ -756,6 +836,14 @@
     });
   }
 
+  function inboxAction(type) {
+    $mic.disabled = $reply.disabled = $replyAll.disabled = true;
+    $input.disabled = $btnSend.disabled = true;
+    postToHost({ type: type, payload: { text: $input.value.trim(), reasoning: $reasoning.value || null } });
+  }
+  $mic.addEventListener('click', function() { inboxAction('dictate'); });
+  $reply.addEventListener('click', function() { inboxAction('replyAi'); });
+  $replyAll.addEventListener('click', function() { inboxAction('replyAllAi'); });
   $btnSend.addEventListener('click', sendInput);
   $btnStop.addEventListener('click', function() {
     postToHost({ type: 'stop' });

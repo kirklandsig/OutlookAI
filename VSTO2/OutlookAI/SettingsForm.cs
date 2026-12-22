@@ -135,12 +135,14 @@ namespace OutlookAI
             _auth = auth;
 
             Text = "OutlookAI Settings";
-            Size = new Size(460, 620);
+            Font = OfficeStyle.Body;
+            ClientSize = new Size(440, 212);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            BackColor = Color.FromArgb(250, 249, 248);
+            BackColor = OfficeStyle.Paper;
+            ForeColor = OfficeStyle.Ink;
 
             BuildLoginUi();
             BuildSettingsPanel();
@@ -156,35 +158,38 @@ namespace OutlookAI
         {
             var lblPassword = new Label
             {
-                Text = "Admin Password:",
-                Location = new Point(20, 20),
+                Text = "Administrator password",
+                Location = new Point(26, 73),
                 AutoSize = true
             };
 
             _txtPassword = new TextBox
             {
-                Location = new Point(20, 45),
-                Width = 380,
+                Location = new Point(28, 100),
+                Width = 315,
                 PasswordChar = '*'
             };
 
             var btnLogin = new Button
             {
-                Text = "Login",
-                Location = new Point(320, 75),
-                Width = 80
+                Text = "Unlock settings",
+                Bounds = new Rectangle(259, 151, 152, 34)
             };
             btnLogin.Click += BtnLogin_Click;
 
             _lblError = new Label
             {
-                Location = new Point(20, 80),
+                Location = new Point(26, 157),
                 AutoSize = true,
                 ForeColor = Color.DarkRed,
                 Visible = false
             };
 
             Controls.AddRange(new Control[] { lblPassword, _txtPassword, btnLogin, _lblError });
+            Controls.Add(OfficeStyle.Heading("OutlookAI settings", 23, 22));
+            OfficeStyle.ButtonStyle(btnLogin, true);
+            OfficeStyle.Password(this, _txtPassword);
+            AcceptButton = btnLogin;
         }
 
         private void BuildSettingsPanel()
@@ -272,6 +277,49 @@ namespace OutlookAI
             BuildAiBehaviorGroup();
             BuildUpdatesGroup();
 
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            OfficeStyle.Tabs(tabs);
+            var account = new TabPage("Account") { BackColor = OfficeStyle.Paper, AutoScroll = true };
+            var behavior = new TabPage("AI settings") { BackColor = OfficeStyle.Paper, AutoScroll = true };
+            var updates = new TabPage("Updates") { BackColor = OfficeStyle.Paper, AutoScroll = true };
+            tabs.TabPages.AddRange(new[] { account, behavior, updates });
+            _panelSettings.Controls.Add(tabs);
+            _panelSettings.BackColor = OfficeStyle.Canvas;
+            _panelSettings.Dock = DockStyle.Fill;
+            _panelSettings.Padding = new Padding(16);
+            account.Controls.AddRange(new Control[] { grpAccount, _lblNewPassword, _txtNewPassword, _btnSavePassword });
+            grpAccount.Bounds = new Rectangle(20, 23, 450, 145);
+            grpAccount.ForeColor = OfficeStyle.Ink;
+            _lblAccountStatus.Bounds = new Rectangle(16, 33, 413, 48);
+            _lblAccountStatus.AutoEllipsis = true;
+            _btnSignIn.Bounds = new Rectangle(16, 92, 112, 32);
+            _btnSignOut.Bounds = new Rectangle(138, 92, 112, 32);
+            _btnRefresh.Bounds = new Rectangle(260, 92, 112, 32);
+            _lblNewPassword.Location = new Point(20, 198);
+            _txtNewPassword.SetBounds(21, 228, 243, 25);
+            _btnSavePassword.Bounds = new Rectangle(341, 224, 130, 32);
+            OfficeStyle.Password(account, _txtNewPassword);
+            var ai = _cmbModel.Parent;
+            behavior.Controls.Add(ai);
+            ai.Bounds = new Rectangle(20, 18, 450, 400);
+            ai.ForeColor = OfficeStyle.Ink;
+            _cmbModel.Width = 280;
+            _btnUpdateModels.Bounds = new Rectangle(305, 42, 128, 30);
+            _lblModelInfo.Width = _lblModelCatalogStatus.Width = _cmbReasoningEffort.Width = 418;
+            _clbWriteTools.Size = new Size(418, 94);
+            _clbWriteTools.BorderStyle = BorderStyle.FixedSingle;
+            _btnSaveAiSettings.Bounds = new Rectangle(282, 345, 151, 33);
+            _lblAiSaved.Location = new Point(15, 351);
+            updates.Controls.Add(_grpUpdates);
+            _grpUpdates.Bounds = new Rectangle(20, 23, 450, 225);
+            _grpUpdates.ForeColor = OfficeStyle.Ink;
+            _grpUpdates.Font = OfficeStyle.Strong;
+            _lblLastChecked.Left = _lblCurrentVersion.Left = _lblLatestVersion.Left = 126;
+            _lblUpdateStatus.Size = new Size(416, 72);
+            _btnCheckNow.Height = _btnInstallUpdate.Height = 32;
+            foreach (var button in new[] { _btnSignIn, _btnSignOut, _btnRefresh, _btnSavePassword,
+                _btnUpdateModels, _btnSaveAiSettings, _btnCheckNow, _btnInstallUpdate })
+                OfficeStyle.ButtonStyle(button, button == _btnSaveAiSettings || button == _btnSignIn || button == _btnCheckNow);
             Controls.Add(_panelSettings);
         }
 
@@ -1077,6 +1125,12 @@ namespace OutlookAI
             if (_txtPassword.Text == Config.AdminPassword)
             {
                 _authenticated = true;
+                AcceptButton = null;
+                _txtPassword.Clear();
+                foreach (Control control in Controls)
+                    if (control != _panelSettings) control.Visible = false;
+                ClientSize = new Size(540, Math.Min(526, Screen.FromControl(this).WorkingArea.Height - 68));
+                CenterToScreen();
                 _panelSettings.Visible = true;
                 _lblError.Visible = false;
                 _txtPassword.Enabled = false;

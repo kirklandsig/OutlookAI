@@ -336,7 +336,7 @@ namespace OutlookAI.Services.Tools
                 if (enabled.Contains("outlook_create_draft"))
                 {
                     arr.Add(BuildToolEntry("outlook_create_draft",
-                        "Create a draft in the Drafts folder. Never sends. If in_reply_to_message_id is given, seeds the draft via MailItem.Reply().",
+                        "Create a draft in the Drafts folder. Never sends. With in_reply_to_message_id it is a reply: body_plaintext goes above the quoted email, so don't repeat that.",
                         new JObject(
                             new JProperty("type", "object"),
                             new JProperty("required", new JArray("subject","body_plaintext")),

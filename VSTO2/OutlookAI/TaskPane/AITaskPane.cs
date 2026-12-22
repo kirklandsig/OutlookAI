@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using NAudio.Wave;
 using OutlookAI.Diagnostics;
 using OutlookAI.Services;
 using OutlookAI.Services.Chat;
@@ -17,15 +15,11 @@ using Outlook = Microsoft.Office.Interop.Outlook;
 
 namespace OutlookAI.TaskPane
 {
-    public partial class AITaskPane : UserControl
+    public partial class AITaskPane : UserControl, IHideAware
     {
         private string _lastResult;
-        private WaveInEvent _waveIn;
-        private MemoryStream _pcmBuffer;
-        private TextBox _activeTextBox;
-        private Button _activeMicButton;
-        private bool _isRecording;
-        private readonly object _recordLock = new object();
+        private DictationRecorder _recorder;
+        private CancellationTokenSource _dictation;
 
         // Phase 2 (Task 30) additions
         private Outlook.Inspector _inspector;
@@ -34,6 +28,7 @@ namespace OutlookAI.TaskPane
         private CancellationTokenSource _activeCts;
         private Button _btnCancel;
         private Label _lblToolStrip;
+        private ToolTip _statusTip;
         private readonly List<string> _toolStripLines = new List<string>();
 
         // Phase 2 (Task 34) additions
@@ -50,11 +45,18 @@ namespace OutlookAI.TaskPane
                 InitializeComponent();
                 TraceLog.Write("InitializeComponent done", "AITaskPane");
                 BuildPhase2Controls();
+                StyleWorkspace();
+                if (components == null) components = new System.ComponentModel.Container();
+                _statusTip = new ToolTip(components) { AutoPopDelay = 20000 };
+                lblStatus.AutoEllipsis = true;
                 TraceLog.Write("BuildPhase2Controls done", "AITaskPane");
                 tabControl.Selected += (s, e) =>
                     TraceLog.Write("TabControl Selected: " + (e.TabPage?.Text ?? "<null>"), "AITaskPane");
                 tabControl.Deselected += (s, e) =>
+                {
                     TraceLog.Write("TabControl Deselected: " + (e.TabPage?.Text ?? "<null>"), "AITaskPane");
+                    if (e.TabPage == tabActions) CancelDictation();
+                };
                 this.HandleCreated += (s, e) => TraceLog.Write("HandleCreated", "AITaskPane");
                 this.VisibleChanged += (s, e) => TraceLog.Write("VisibleChanged Visible=" + this.Visible, "AITaskPane");
             }
@@ -102,7 +104,7 @@ namespace OutlookAI.TaskPane
                     {
                         _conversationStore = new ConversationStore();
                         _chatController = new ChatController(
-                            tabChat, ChatService, _toolHost, _surface, _conversationStore);
+                            tabChat, ChatService, _toolHost, _surface, _conversationStore, InsertEmailBody);
                         TraceLog.Write("ChatController constructed; firing InitializeAsync (fire-and-forget)", "AITaskPane");
                         var initTask = _chatController.InitializeAsync();
                         // Observe the fire-and-forget so exceptions don't get
@@ -147,6 +149,67 @@ namespace OutlookAI.TaskPane
                     TraceLog.Write("VariantsController error: " + ex, "AITaskPane");
                 }
             }
+        }
+
+        private void StyleWorkspace()
+        {
+            OfficeStyle.Tabs(tabControl);
+            tabActions.Text = "Actions";
+            tabChat.Text = "Chat";
+            tabVariants.Text = "Variants";
+            tabActions.BackColor = tabVariants.BackColor = OfficeStyle.Paper;
+            lblTitle.Text = "Writing assistant";
+            lblTitle.Font = OfficeStyle.Title;
+            lblTitle.ForeColor = OfficeStyle.Ink;
+            lblTitle.AutoSize = true;
+            btnSettings.Text = "Settings";
+            btnSettings.AccessibleName = "OutlookAI settings";
+            grpQuickActions.Text = "Edit current email";
+            grpDraft.Text = "Draft an email";
+            grpQuickActions.Font = grpDraft.Font = lblResult.Font = OfficeStyle.Strong;
+            grpQuickActions.ForeColor = grpDraft.ForeColor = lblResult.ForeColor = OfficeStyle.Ink;
+            btnMicDraft.AccessibleName = "Record or stop dictation";
+            lblResult.Text = "Suggested text";
+            txtResult.Font = txtDraftPrompt.Font = OfficeStyle.Body;
+            txtResult.BorderStyle = txtDraftPrompt.BorderStyle = BorderStyle.FixedSingle;
+            txtResult.BackColor = OfficeStyle.Canvas;
+            var edits = new[] { btnProofread, btnRevise, btnShorten, btnLengthen, btnFormal, btnFriendly };
+            foreach (var button in edits) OfficeStyle.ButtonStyle(button);
+            foreach (var button in new[] { btnSettings, btnInsert, btnReplace, btnDiscard, btnDraft, _btnCancel, btnMicDraft })
+                OfficeStyle.ButtonStyle(button, button == btnInsert || button == btnDraft);
+            btnMicDraft.Text = "Dictate";
+            tabActions.AutoScrollMinSize = new Size(292, 0);
+            Action arrange = () =>
+            {
+                int width = Math.Max(266, tabActions.ClientSize.Width - 28);
+                var origin = tabActions.AutoScrollPosition;
+                int x = origin.X + 14, y = origin.Y;
+                lblTitle.Location = new Point(x - 3, y + 15);
+                btnSettings.SetBounds(x + width - 80, y + 13, 80, 30);
+                grpDraft.SetBounds(x, y + 59, width, 162);
+                txtDraftPrompt.SetBounds(12, 26, width - 24, 78);
+                btnMicDraft.SetBounds(12, 114, 78, 34);
+                btnDraft.SetBounds(98, 114, width - 110, 34);
+                grpQuickActions.SetBounds(x, y + 238, width, 111);
+                int cell = (width - 34) / 3;
+                for (int i = 0; i < edits.Length; i++)
+                    edits[i].SetBounds(11 + (cell + 6) * (i % 3), 25 + 38 * (i / 3), cell, 32);
+                lblStatus.SetBounds(x, y + 360, width - (_btnCancel.Visible ? 82 : 0), 38);
+                _btnCancel.SetBounds(x + width - 78, y + 360, 78, 30);
+                _lblToolStrip.SetBounds(x, y + 400, width, 51);
+                int top = _lblToolStrip.Visible ? 460 : 402;
+                int height = Math.Max(200, tabActions.ClientSize.Height - top - 15);
+                panelResult.SetBounds(x, y + top, width, height);
+                txtResult.SetBounds(0, 24, width, height - 66);
+                cell = (width - 12) / 3;
+                btnInsert.SetBounds(0, height - 32, cell, 32);
+                btnReplace.SetBounds(cell + 6, height - 32, cell, 32);
+                btnDiscard.SetBounds(2 * cell + 12, height - 32, cell, 32);
+            };
+            tabActions.ClientSizeChanged += (s, e) => arrange();
+            _lblToolStrip.VisibleChanged += (s, e) => arrange();
+            _btnCancel.VisibleChanged += (s, e) => arrange();
+            arrange();
         }
 
         private void BuildPhase2Controls()
@@ -207,178 +270,93 @@ namespace OutlookAI.TaskPane
         }
 
         // -------------------------------------------------------------------
-        // Voice capture (mic) — streams raw 16-kHz / 16-bit / mono PCM into
-        // a MemoryStream, then hands that stream to RealtimeVoiceService.
-        // No more on-disk WAV; no more REST POST to /v1/audio/transcriptions.
+        // Dictation into the draft instructions
         // -------------------------------------------------------------------
 
-        private void StartRecording(TextBox targetTextBox, Button micButton)
+        private async void btnMicDraft_Click(object sender, EventArgs e)
         {
-            if (_isRecording)
+            if (_recorder != null)
             {
-                StopRecordingAndTranscribe();
+                _recorder.Stop();
                 return;
             }
+            if (_dictation != null || !RequireSignedIn("Sign in to OutlookAI before using voice input.")) return;
 
+            var dictation = _dictation = new CancellationTokenSource();
+            string message = "Dictation added.";
+            bool failed = false;
             try
             {
-                if (!RequireSignedIn("Sign in to OutlookAI before using voice input."))
+                _recorder = DictationRecorder.Start();
+                // Another action would run without the words still being spoken.
+                SetUIEnabled(false);
+                btnMicDraft.Enabled = true;
+                btnMicDraft.BackColor = Color.Firebrick;
+                btnMicDraft.ForeColor = Color.White;
+                btnMicDraft.Text = "Stop";
+                ShowStatus("Recording… Click Stop to transcribe. Max 2 min.", false);
+
+                var audio = await _recorder.Completion.ConfigureAwait(false);
+                OnUiIfOpen(() =>
                 {
-                    return;
-                }
-
-                _activeTextBox = targetTextBox;
-                _activeMicButton = micButton;
-                _pcmBuffer = new MemoryStream();
-
-                _waveIn = new WaveInEvent
-                {
-                    WaveFormat = new WaveFormat(16000, 16, 1) // matches Realtime input_audio_format=pcm16
-                };
-                _waveIn.DataAvailable += WaveIn_DataAvailable;
-                _waveIn.RecordingStopped += WaveIn_RecordingStopped;
-
-                _isRecording = true;
-
-                micButton.BackColor = Color.LightCoral;
-                micButton.ForeColor = Color.White;
-                micButton.Text = "...";
-                ShowStatus("Recording... Click again to stop and transcribe.", false);
-
-                _waveIn.StartRecording();
+                    ResetMicButton();
+                    btnMicDraft.Enabled = false;
+                    ShowStatus("Transcribing…", false);
+                });
+                dictation.CancelAfter(TimeSpan.FromMinutes(2));
+                var words = await VoiceService.TranscribeAsync(audio, dictation.Token).ConfigureAwait(false);
+                OnUiIfOpen(() => txtDraftPrompt.Text = (txtDraftPrompt.Text.Trim() + " " + words).Trim());
+            }
+            catch (OperationCanceledException)
+            {
+                message = "Dictation stopped. The recording was discarded.";
             }
             catch (Exception ex)
             {
-                ShowStatus("Mic error: " + ex.Message, true);
-                System.Diagnostics.Debug.WriteLine("Recording error: " + ex);
-                CleanupRecording();
+                TraceLog.Write("Dictation error: " + ex, "AITaskPane");
+                message = ex.Message;
+                failed = true;
             }
-        }
-
-        private void WaveIn_DataAvailable(object sender, WaveInEventArgs e)
-        {
-            lock (_recordLock)
+            // In one step: a click in between would start a recording that this
+            // run's status then hides.
+            OnUiIfOpen(() =>
             {
-                if (_pcmBuffer != null && _isRecording)
-                {
-                    _pcmBuffer.Write(e.Buffer, 0, e.BytesRecorded);
-                }
-            }
+                _recorder = null;
+                _dictation = null;
+                dictation.Dispose();
+                ResetMicButton();
+                SetUIEnabled(true);
+                ShowStatus(message, failed);
+            });
         }
 
-        private void WaveIn_RecordingStopped(object sender, StoppedEventArgs e)
+        private void ResetMicButton()
         {
-            System.Diagnostics.Debug.WriteLine("Recording stopped event fired");
+            OfficeStyle.ButtonStyle(btnMicDraft);
+            btnMicDraft.Text = "Dictate";
         }
 
-        private async void StopRecordingAndTranscribe()
+        // Nothing keeps recording where the user can't see it.
+        private void CancelDictation()
         {
-            if (!_isRecording)
-            {
-                return;
-            }
+            _recorder?.Cancel();
+            try { _dictation?.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
 
-            _isRecording = false;
-            var textBox = _activeTextBox;
-            var micButton = _activeMicButton;
-            byte[] pcmBytes;
+        /// <summary>The user hid the pane.</summary>
+        public void OnHidden() => CancelDictation();
 
+        private void OnUiIfOpen(Action action)
+        {
             try
             {
-                _waveIn?.StopRecording();
-                _waveIn?.Dispose();
-                _waveIn = null;
-
-                lock (_recordLock)
-                {
-                    pcmBytes = _pcmBuffer != null ? _pcmBuffer.ToArray() : new byte[0];
-                    _pcmBuffer?.Dispose();
-                    _pcmBuffer = null;
-                }
-
-                if (micButton != null)
-                {
-                    micButton.BackColor = SystemColors.Control;
-                    micButton.ForeColor = Color.Red;
-                    micButton.Text = "\u25CF";
-                }
-
-                ShowStatus("Transcribing...", false);
-
-                if (pcmBytes.Length < 32000) // ~1s of 16-kHz mono PCM
-                {
-                    ShowStatus("Recording too short. Please try again.", true);
-                    return;
-                }
-
-                var voice = VoiceService;
-                if (voice == null)
-                {
-                    ShowStatus("Voice service unavailable. Restart Outlook.", true);
-                    return;
-                }
-
-                string transcription;
-                using (var stream = new MemoryStream(pcmBytes, writable: false))
-                {
-                    transcription = await voice.TranscribeAsync(stream, CancellationToken.None);
-                }
-
-                if (!string.IsNullOrEmpty(transcription))
-                {
-                    InvokeOnUI(() =>
-                    {
-                        if (textBox != null)
-                        {
-                            textBox.Text = transcription;
-                        }
-                        ShowStatus("Transcription complete!", false);
-                    });
-                }
-                else
-                {
-                    InvokeOnUI(() => ShowStatus("No speech detected. Please try again.", true));
-                }
+                if (!IsDisposed && !Disposing) InvokeOnUI(() => { if (!IsDisposed) action(); });
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ObjectDisposedException || ex is InvalidOperationException)
             {
-                System.Diagnostics.Debug.WriteLine("Transcription error: " + ex);
-                InvokeOnUI(() => ShowStatus("Transcription error: " + ex.Message, true));
+                TraceLog.Write("Pane closed meanwhile: " + ex.Message, "AITaskPane");
             }
-            finally
-            {
-                _activeTextBox = null;
-                _activeMicButton = null;
-            }
-        }
-
-        private void CleanupRecording()
-        {
-            _isRecording = false;
-
-            lock (_recordLock)
-            {
-                try { _pcmBuffer?.Dispose(); } catch { /* ignore */ }
-                _pcmBuffer = null;
-            }
-
-            try { _waveIn?.Dispose(); } catch { /* ignore */ }
-            _waveIn = null;
-
-            if (_activeMicButton != null)
-            {
-                _activeMicButton.BackColor = SystemColors.Control;
-                _activeMicButton.ForeColor = Color.Red;
-                _activeMicButton.Text = "\u25CF";
-            }
-
-            _activeTextBox = null;
-            _activeMicButton = null;
-        }
-
-        private void btnMicDraft_Click(object sender, EventArgs e)
-        {
-            StartRecording(txtDraftPrompt, btnMicDraft);
         }
 
         // -------------------------------------------------------------------
@@ -428,11 +406,6 @@ namespace OutlookAI.TaskPane
         private async Task ProcessAction(CodexChatService.ActionType action, string prompt = "")
         {
             TraceLog.Write(">> ProcessAction " + action, "AITaskPane");
-            if (_isRecording)
-            {
-                CleanupRecording();
-            }
-
             if (!RequireSignedIn("Sign in to OutlookAI before using AI actions."))
             {
                 return;
@@ -445,14 +418,17 @@ namespace OutlookAI.TaskPane
                 return;
             }
 
-            string emailContent = GetEmailBody();
-            if (action != CodexChatService.ActionType.Draft && string.IsNullOrWhiteSpace(emailContent))
+            // A new draft gets the whole thread as context. The edits get what
+            // the user wrote, which is also what Replace puts back.
+            bool isDraft = action == CodexChatService.ActionType.Draft;
+            string emailContent = isDraft ? GetEmailBody() : GetOwnText();
+            if (!isDraft && string.IsNullOrWhiteSpace(emailContent))
             {
-                ShowStatus("No email content found. Please write something first.", true);
+                ShowStatus("There is no text of yours in this email yet. Write something first.", true);
                 return;
             }
 
-            if (action == CodexChatService.ActionType.Draft && emailContent.Length > 4000)
+            if (isDraft && emailContent.Length > 4000)
             {
                 emailContent = emailContent.Substring(0, 4000) + "\n[... earlier messages truncated ...]";
             }
@@ -492,7 +468,7 @@ namespace OutlookAI.TaskPane
 
                 _lastResult = turnResult.FinalAssistantText ?? "";
 
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     txtResult.Text = _lastResult;
                     panelResult.Visible = !string.IsNullOrEmpty(_lastResult);
@@ -522,7 +498,7 @@ namespace OutlookAI.TaskPane
             }
             catch (OperationCanceledException)
             {
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     ShowStatus("Cancelled.", false);
                     SetUIEnabled(true);
@@ -531,7 +507,7 @@ namespace OutlookAI.TaskPane
             }
             catch (Exception ex)
             {
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     string msg = ex.InnerException != null ? ex.InnerException.Message : ex.Message;
                     ShowStatus("Error - see details.", true);
@@ -587,7 +563,7 @@ namespace OutlookAI.TaskPane
             _toolStripLines.Add(line);
             // Keep the strip bounded so it doesn't bloat past its 60-px height.
             while (_toolStripLines.Count > 6) _toolStripLines.RemoveAt(0);
-            InvokeOnUI(() =>
+            OnUiIfOpen(() =>
             {
                 _lblToolStrip.Text = string.Join("\r\n", _toolStripLines);
                 _lblToolStrip.Visible = _toolStripLines.Count > 0;
@@ -634,22 +610,22 @@ namespace OutlookAI.TaskPane
 
         private void btnInsert_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrEmpty(_lastResult) && InsertEmailBody(_lastResult))
-            {
-                panelResult.Visible = false;
-                txtDraftPrompt.Text = "";
-                ShowStatus("Draft inserted!", false);
-            }
+            if (!string.IsNullOrEmpty(_lastResult)) ShowEdited(InsertEmailBody(_lastResult), "Draft inserted!");
         }
 
         private void btnReplace_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrEmpty(_lastResult) && SetEmailBody(_lastResult))
+            if (!string.IsNullOrEmpty(_lastResult)) ShowEdited(SetEmailBody(_lastResult), "Email replaced!");
+        }
+
+        private void ShowEdited(string problem, string done)
+        {
+            if (problem == null)
             {
                 panelResult.Visible = false;
                 txtDraftPrompt.Text = "";
-                ShowStatus("Email replaced!", false);
             }
+            ShowStatus(problem ?? done, problem != null);
         }
 
         private void btnDiscard_Click(object sender, EventArgs e)
@@ -665,90 +641,73 @@ namespace OutlookAI.TaskPane
         }
 
         // -------------------------------------------------------------------
-        // Outlook OOM helpers (unchanged behavior)
+        // The email in this window
         // -------------------------------------------------------------------
+
+        // Null unless this window has an email that can still be edited.
+        private Outlook.MailItem Draft()
+            => _inspector?.CurrentItem is Outlook.MailItem mail && !mail.Sent ? mail : null;
+
+        // The conversation index starts at 22 bytes and grows with each reply or forward.
+        private static bool AnswersAnEmail(Outlook.MailItem mail) => (mail.ConversationIndex ?? "").Length > 44;
 
         private string GetEmailBody()
         {
-            try
-            {
-                var inspector = Globals.ThisAddIn.Application.ActiveInspector();
-                if (inspector != null)
-                {
-                    var currentItem = inspector.CurrentItem;
-                    if (currentItem is Outlook.MailItem mail)
-                    {
-                        return mail.Body ?? "";
-                    }
-                }
-            }
+            try { return Draft()?.Body ?? ""; }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("GetEmailBody error: " + ex.Message);
-            }
-
-            return "";
-        }
-
-        private bool InsertEmailBody(string text)
-        {
-            try
-            {
-                var inspector = Globals.ThisAddIn.Application.ActiveInspector();
-                if (inspector != null)
-                {
-                    var currentItem = inspector.CurrentItem;
-                    if (currentItem is Outlook.MailItem mail)
-                    {
-                        string existingBody = mail.Body ?? "";
-                        mail.Body = text + "\n\n" + existingBody;
-                        return true;
-                    }
-                }
-                ShowStatus("Could not find active email window.", true);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("InsertEmailBody error: " + ex.Message);
-                ShowStatus("Could not update email: " + ex.Message, true);
-                return false;
+                TraceLog.Write("GetEmailBody error: " + ex.Message, "AITaskPane");
+                return "";
             }
         }
 
-        private bool SetEmailBody(string text)
+        // The whole email where the user's own text can't be told apart.
+        private string GetOwnText()
         {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                ShowStatus("There is no text to replace the email with.", true);
-                return false;
-            }
             try
             {
-                var inspector = Globals.ThisAddIn.Application.ActiveInspector();
-                if (inspector != null)
-                {
-                    var currentItem = inspector.CurrentItem;
-                    if (currentItem is Outlook.MailItem mail)
-                    {
-                        mail.Body = text;
-                        return true;
-                    }
-                }
-                ShowStatus("Could not find active email window.", true);
-                return false;
+                var mail = Draft();
+                return mail == null ? "" : WordDraft.OwnText(_inspector.WordEditor, AnswersAnEmail(mail)) ?? mail.Body ?? "";
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("SetEmailBody error: " + ex.Message);
-                ShowStatus("Could not update email: " + ex.Message, true);
-                return false;
+                TraceLog.Write("GetOwnText error: " + ex.Message, "AITaskPane");
+                return GetEmailBody();
+            }
+        }
+
+        // Both return why the email wasn't changed, or null.
+        private string InsertEmailBody(string text) => EditDraft(mail =>
+        {
+            WordDraft.InsertAtStart(_inspector.WordEditor, text);
+            return null;
+        });
+
+        private string SetEmailBody(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "There is no text to replace the email with.";
+            return EditDraft(mail => (bool)WordDraft.ReplaceOwnText(_inspector.WordEditor, AnswersAnEmail(mail), text) ? null
+                : "Outlook doesn't show where the quoted email starts, so nothing was replaced. Use Insert instead.");
+        }
+
+        private string EditDraft(Func<Outlook.MailItem, string> edit)
+        {
+            try
+            {
+                var mail = Draft();
+                return mail == null ? "This window has no email that can be edited." : edit(mail);
+            }
+            catch (Exception ex)
+            {
+                TraceLog.Write("EditDraft error: " + ex, "AITaskPane");
+                return "Could not update the email: " + ex.Message;
             }
         }
 
         private void ShowStatus(string message, bool isError)
         {
             lblStatus.Text = message;
+            _statusTip.SetToolTip(lblStatus, message);
             lblStatus.ForeColor = isError ? Color.DarkRed : Color.DarkGreen;
             lblStatus.Visible = true;
         }
@@ -786,7 +745,8 @@ namespace OutlookAI.TaskPane
 
         partial void DisposeCustomResources()
         {
-            CleanupRecording();
+            CancelDictation();
+            try { _activeCts?.Cancel(); } catch { }
             try { _chatController?.Dispose(); } catch { }
             try { _variantsController?.Dispose(); } catch { }
         }

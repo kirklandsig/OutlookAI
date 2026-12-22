@@ -31,6 +31,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private readonly ConversationStore _store;
         private readonly Outlook.Explorer _explorer;
         private readonly ExportBridge _exportBridge;
+        private readonly ReplyActions _replies;
+        private readonly IReplyWindow _replyWindow;
 
         private WebView2 _webView;
         private CancellationTokenSource _activeCts;
@@ -58,7 +60,33 @@ namespace OutlookAI.TaskPane.InboxCopilot
             {
                 _exportBridge = new ExportBridge(_surface, CreateExportPathPolicy(), RunScript);
             }
+            _replyWindow = new ExplorerReplyWindow(_explorer);
+            _replies = new ReplyActions(_replyWindow, DictationRecorder.Start,
+                (pcm, ct) => Globals.ThisAddIn.VoiceService.TranscribeAsync(pcm, ct),
+                (source, ct) => _chat.DraftReplyAsync(source.Subject, source.Sender, source.Body,
+                    source.Instructions, source.ToAll, source.ReasoningEffort, ct),
+                ShowReplyStatus,
+                action => Globals.ThisAddIn.OutlookMarshaller.RunAsync(action, CancellationToken.None));
             Config.AiSettingsChanged += OnAiSettingsChanged;
+        }
+
+        /// <summary>The user hid the pane.</summary>
+        public void OnHidden() => _replies.OnHidden();
+
+        private Task ShowReplyStatus(string state, string message, string transcript)
+            => RunScript("outlookai.inboxStatus(" + JsString(state) + "," + JsString(message) + "," + JsString(transcript) + ");");
+
+        private void InsertAnswer(string id)
+        {
+            if (_turnInFlight || _isDisposed) return;
+            try
+            {
+                var message = _replies.InsertAnswer(id);
+                if (message == null) return;
+                _ = RunScript("outlookai.replyInserted(" + JsString(id) + ");");
+                _ = ShowReplyStatus("idle", message, "");
+            }
+            catch (Exception ex) { _ = ShowReplyStatus("idle", ex.Message, ""); }
         }
 
         // Settings switched model or refreshed the catalog: offer what the model
@@ -90,6 +118,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange += OnExplorerSelectionChange;
                     _explorer.FolderSwitch += OnExplorerFolderSwitch;
+                    _explorer.InlineResponse += OnInlineResponse;
+                    _explorer.InlineResponseClose += OnInlineResponseClose;
                 }
             }
             catch (Exception ex)
@@ -115,15 +145,27 @@ namespace OutlookAI.TaskPane.InboxCopilot
             _hostContainer.Controls.Add(_fallbackLabel);
         }
 
+        // Outlook raises these events before the Word editor finishes switching.
+        private void OnInlineResponse(object item) => RefreshReplyContext();
+        private void OnInlineResponseClose() => RefreshReplyContext();
+
+        private void RefreshReplyContext()
+        {
+            if (!_isDisposed && _hostContainer.IsHandleCreated)
+                _hostContainer.BeginInvoke(new Action(OnExplorerSelectionChange));
+        }
+
         private void OnExplorerSelectionChange()
         {
             if (_isDisposed || !_isReady) return;
+            _replies.OnSelectionChanged();
             PushContextStripAndChips();
         }
 
         private void OnExplorerFolderSwitch()
         {
             if (_isDisposed || !_isReady) return;
+            _replies.OnSelectionChanged();
             PushContextStripAndChips();
         }
 
@@ -131,12 +173,23 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             try
             {
+                if (e.Source != "https://" + WebView2Bootstrap.VirtualHost + "/index.html") return;
                 var json = e.TryGetWebMessageAsString();
-                TraceLog.Write("WebMessageReceived: " + (json?.Length > 80 ? json.Substring(0, 80) + "..." : json), "InboxCopilot");
                 if (string.IsNullOrEmpty(json)) return;
                 var obj = JObject.Parse(json);
                 var type = (string)obj["type"] ?? "";
                 var payload = obj["payload"] as JObject;
+                if (type == "insertReply")
+                {
+                    InsertAnswer((string)payload?["id"]);
+                    return;
+                }
+                if (type == "dictate" || type == "replyAi" || type == "replyAllAi")
+                {
+                    if (_isReady && !_turnInFlight)
+                        _ = _replies.RunAsync(type, (string)payload?["text"] ?? "", (string)payload?["reasoning"]);
+                    return;
+                }
                 _ = HandleHostMessageAsync(type, payload);
             }
             catch (Exception ex)
@@ -167,8 +220,12 @@ namespace OutlookAI.TaskPane.InboxCopilot
                         break;
                     case "stop":
                         try { _activeCts?.Cancel(); } catch { }
+                        _replies.Stop();
                         break;
                     case "clear":
+                        // The answer being written would come back without its beginning.
+                        if (_turnInFlight || _replies.Busy) break;
+                        _replies.ForgetAnswers();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");
                         break;
@@ -191,6 +248,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             TraceLog.Write("OnWebViewReady entered", "InboxCopilot");
             _isReady = true;
+            _ = RunScript("outlookai.enableInboxActions();");
             _ = RunScript("outlookai.applyTheme('light');");
             PushReasoningOptions();
             PushContextStripAndChips();
@@ -210,6 +268,16 @@ namespace OutlookAI.TaskPane.InboxCopilot
             catch (Exception ex)
             {
                 TraceLog.Write("PushReasoningOptions error: " + ex.Message, "InboxCopilot");
+            }
+        }
+
+        private bool HasOpenReply()
+        {
+            try { return _replyWindow.OpenReplyRecipients() > 0; }
+            catch (Exception ex)
+            {
+                TraceLog.Write("HasOpenReply error: " + ex.Message, "InboxCopilot");
+                return false;
             }
         }
 
@@ -238,6 +306,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 catch (Exception ex) { TraceLog.Write("PushContextStrip surface error: " + ex.Message, "InboxCopilot"); }
 
                 var ctx = new JObject(
+                    new JProperty("inlineReply", HasOpenReply()),
                     new JProperty("folder", folderName),
                     new JProperty("unread_count", unreadCount),
                     new JProperty("total_count", totalCount));
@@ -273,13 +342,17 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private async Task StartTurnAsync(string userText, string reasoningOverride)
         {
             TraceLog.Write(">> StartTurnAsync inFlight=" + _turnInFlight + " ready=" + _isReady, "InboxCopilot");
-            if (_turnInFlight || string.IsNullOrWhiteSpace(userText) || !_isReady)
+            if (_turnInFlight || _replies.Busy || string.IsNullOrWhiteSpace(userText) || !_isReady)
             {
                 TraceLog.Write("StartTurnAsync aborted (gate)", "InboxCopilot");
                 return;
             }
             _turnInFlight = true;
             _activeCts = new CancellationTokenSource();
+            // Together, before anything is awaited: the prompt describes the same
+            // email the answer may later be inserted for.
+            var answerStart = _replies.BeginAnswer();
+            var instructions = BuildSystemInstructionsForCurrentState();
 
             await RunScript("outlookai.appendUserMessage(" + JsString(userText) + ");");
             await RunScript("outlookai.setComposerEnabled(false, true);");
@@ -291,7 +364,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 var initialSnapshot = _store.Snapshot();
                 var ctx = new ConversationContext
                 {
-                    SystemInstructions = BuildSystemInstructionsForCurrentState(),
+                    SystemInstructions = instructions,
                     History = new System.Collections.Generic.List<JObject>(initialSnapshot),
                     IncludeWriteTools = Config.WriteToolsEnabled,
                     ReasoningEffortOverride = string.IsNullOrEmpty(reasoningOverride) ? null : reasoningOverride,
@@ -304,7 +377,13 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _store.Append(ctx.History[i]);
                 }
+                bool canInsert = false;
+                if (result.StopReason == StopReason.Completed)
+                    await Globals.ThisAddIn.OutlookMarshaller.RunAsync(
+                        () => canInsert = _replies.KeepAnswer(answerStart, assistantId, result.FinalAssistantText), CancellationToken.None);
                 var opts = new JObject(
+                    new JProperty("canInsert", canInsert),
+                    new JProperty("replyGoesTo", answerStart.ReplyGoesTo),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +
@@ -388,6 +467,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            _replies.Dispose();
             Config.AiSettingsChanged -= OnAiSettingsChanged;
             try { _activeCts?.Cancel(); } catch { }
             try
@@ -396,6 +476,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 {
                     _explorer.SelectionChange -= OnExplorerSelectionChange;
                     _explorer.FolderSwitch -= OnExplorerFolderSwitch;
+                    _explorer.InlineResponse -= OnInlineResponse;
+                    _explorer.InlineResponseClose -= OnInlineResponseClose;
                 }
             }
             catch { }

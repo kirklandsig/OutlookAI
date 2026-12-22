@@ -4,42 +4,60 @@
   <meta charset="utf-8">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OutlookAI Chat</title>
+  <title>OutlookAI</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="theme-light">
   <div id="app">
+    <header class="workspace">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h14v12H3zM3 7l7 5 7-5M18 2v6M15 5h6"/></svg></span>
+      <h1 id="workspaceTitle">Writing assistant</h1>
+      <button id="btnCopy" class="icon-btn" type="button" title="Copy conversation" aria-label="Copy conversation">
+        <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>
+      </button>
+      <button id="btnClear" class="icon-btn" type="button" title="Clear conversation" aria-label="Clear conversation">
+        <svg viewBox="0 0 24 24"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M10 12l9-9 3 3-9 9-4 1z"/></svg>
+      </button>
+    </header>
     <div id="contextStrip" class="context-strip">
-      <div class="context-line context-subject" id="ctxSubject">No subject</div>
+      <div class="context-line context-subject" id="ctxSubject">New email</div>
       <div class="context-line context-recipients" id="ctxRecipients"></div>
       <div class="context-line context-thread" id="ctxThread"></div>
     </div>
     <div id="messages" class="messages" role="log" aria-live="polite"></div>
-    <!-- Quick-action chip row (Phase 3a). Populated by C# via
-         outlookai.setQuickActions(); collapses to zero height when empty
-         (so the compose pane, which never calls setQuickActions, looks
-         unchanged from Phase 2). -->
-    <div id="quickActions" class="quick-actions"></div>
-    <div id="composer" class="composer">
-      <textarea id="composerInput"
-                class="composer-input"
-                rows="2"
-                placeholder="Ask about this email, or this thread..."
-                aria-label="Chat input"></textarea>
-      <div class="composer-controls">
-        <select id="reasoningSelect"
-                class="reasoning-select"
-                aria-label="Reasoning effort">
-          <!-- Populated by C# via outlookai.setReasoningOptions() once
-               the WebView is ready and Config.Model is known. -->
-          <option value="">(from Settings)</option>
-        </select>
-        <button id="btnSend" class="btn btn-primary" type="button">Send</button>
-        <button id="btnStop" class="btn btn-secondary" type="button" hidden>Stop</button>
-        <button id="btnClear" class="btn btn-ghost" type="button" title="Clear conversation">Clear</button>
-        <button id="btnCopy" class="btn btn-ghost" type="button" title="Copy conversation to clipboard">Copy</button>
+    <div id="composeHint">Ask about your draft, refine the tone or check the wording.</div>
+    <details id="suggestions" open hidden>
+      <summary id="suggestionTitle">Quick actions</summary>
+      <div id="quickActions" class="quick-actions"></div>
+    </details>
+    <footer>
+      <div id="inboxActions" hidden>
+        <div class="reply-controls">
+          <button type="button" id="btnReplyAi" class="btn" title="Open a reply for review in Outlook">
+            <svg viewBox="0 0 24 24"><path d="M10 5l-7 6 7 6v-4c6 0 8 1 11 5-1-7-4-9-11-9z"/></svg><span>Reply with AI</span>
+          </button>
+          <button type="button" id="btnReplyAllAi" class="btn" title="Open a reply to all for review in Outlook">
+            <svg viewBox="0 0 24 24"><path d="M7 6l-6 5 6 5M13 5l-7 6 7 6v-4c4 0 7 1 9 5-1-7-4-9-9-9z"/></svg>Reply All with AI
+          </button>
+        </div>
+        <div id="inboxStatus" role="status" aria-live="polite"></div>
       </div>
-    </div>
+      <div id="composer" class="composer">
+        <textarea id="composerInput" class="composer-input" rows="3" placeholder="Ask about your draft…" aria-label="Chat input"></textarea>
+        <div class="composer-controls">
+          <select id="reasoningSelect" class="reasoning-select" aria-label="Reasoning effort" title="Reasoning effort">
+            <option value="">Default effort</option>
+          </select>
+          <button id="btnMic" class="icon-btn" type="button" hidden aria-pressed="false" aria-label="Start dictation" title="Start dictation">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg>
+          </button>
+          <button id="btnSend" class="btn btn-primary" type="button" aria-label="Send to assistant" title="Send to assistant">
+            <svg viewBox="0 0 24 24"><path d="M3 3l19 9-19 9 3-9zM6 12h9"/></svg>Send
+          </button>
+          <button id="btnStop" class="btn btn-secondary" type="button" hidden>Stop</button>
+        </div>
+      </div>
+    </footer>
   </div>
   <script src="markdown.js"></script>
   <script src="chat.js"></script>

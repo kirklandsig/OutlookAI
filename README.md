@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/kirklandsig/OutlookAI)](https://github.com/kirklandsig/OutlookAI/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-1114%2F1114-brightgreen)](#contributing)
+[![Tests](https://img.shields.io/badge/tests-1170%2F1170-brightgreen)](#contributing)
 
 The free open-source alternative to **GPT for Outlook**, **Mailbutler**,
 **Lavender**, **Compose AI**, **OtterMail**, **Boomerang Respondable**,
@@ -118,12 +118,50 @@ By design there is no `send`, `delete`, `move-to-deleted`, or
 permanent-mutation tool. The admin password gates which write tools, if any,
 the model can call.
 
-### 🎙 Voice
+### 🎙 Dictation and native replies
 
-The mic button opens a Realtime WebSocket at
-`wss://api.openai.com/v1/realtime?model=gpt-realtime-1.5` using the same OAuth
-token. Transcription lands back in the prompt textbox. No separate Whisper
-API key.
+In Inbox Copilot, select a received email. Type instructions, or press the
+microphone and speak. Then:
+
+- **Stop** puts the words in the text box to edit.
+- **Reply with AI** or **Reply All with AI** stops the recording and writes
+  the reply in one step.
+
+The reply opens in Outlook for you to review and send. With a reply already
+open in the reading pane, the button is **Draft in current reply**: the text
+goes above what you wrote, and the recipients stay as they are. With a
+forward to someone else open, the reply opens in its own window.
+
+Instructions can be in another language than the email. The reply follows the
+language of the email unless you ask for a different one. These buttons work
+with the model's write tools turned off. They send the sender's name, the
+subject, up to 24,000 characters of the email and your instructions, and give
+the model no tools.
+
+A finished chat answer has **Insert into reply** (Inbox Copilot) or **Insert
+into message** (compose). In Inbox Copilot the button names who the reply
+goes to, and works only for the email that was selected the whole time the
+answer was written. If the chat was also about other emails, it asks you to
+check the text.
+
+Recording stops after two minutes. Hiding or closing the pane, or leaving the
+Actions tab in a compose window, turns the microphone off and discards the
+recording.
+
+Both microphones send audio to OpenAI via
+`wss://api.openai.com/v1/realtime?intent=transcription` with the ChatGPT
+sign-in, as 24 kHz mono PCM16. The model is `gpt-transcribe`; `VoiceModel` in
+`config.xml` changes it. No separate Whisper API key is needed.
+
+### ✍️ Insert and Replace
+
+**Insert** puts the text above everything in the email. **Replace**, and the
+edit buttons such as Proofread and Shorten, work on what you wrote yourself.
+The signature, its images and the quoted email stay as they are, and one
+Ctrl+Z undoes the change. If Outlook doesn't mark where the quoted email
+starts, Replace changes nothing and says so. In a new email, a signature that
+Outlook didn't add itself (pasted, or from another add-in) counts as your
+text, and Replace replaces it too.
 
 ### ⚙️ Settings
 
@@ -296,6 +334,10 @@ Key components:
 - `Services/Export/PdfRenderer.cs`,
   `Services/Export/PrintTemplateRenderer.cs` — off-screen WebView2 PDF
   rendering with an isolated user-data folder.
+- `TaskPane/InboxCopilot/ReplyActions.cs` — dictation, native replies and
+  inserting chat answers, bound to the email they are for;
+  `ExplorerReplyWindow.cs` is its Outlook side.
+- `TaskPane/WordDraft.cs` — Insert and Replace through the Word editor.
 - `TaskPane/Chat/ExportBridge.cs` — WebView2 host-message bridge for
   `export_pdf` / `open_file` / `reveal_in_explorer`, guarded by
   `IExportPathPolicy`.
@@ -374,7 +416,7 @@ require a separate Office.js add-in; that is on the long-term roadmap.
 
 For text, whatever the admin picks in Settings from the models ChatGPT offers
 your account (the default is the catalog's top model; `gpt-6-astra` as of
-September 2026). Voice uses `gpt-realtime-1.5`. Settings → **Update Models**
+September 2026). Voice uses `gpt-transcribe`. Settings → **Update Models**
 refreshes the list.
 
 ### Where does my data go?
@@ -432,6 +474,10 @@ up; delete that folder too to remove everything.
   mailbox could not be read; RDS sessions renew the shared sign-in one at a
   time; cut-off answers are reported; updates check the new version before
   replacing the old one.
+- **v2.4.0:** dictation and native replies in Inbox Copilot, chat answers
+  that insert into the email, refreshed panes, and Insert and Replace that
+  keep the signature and quoted email (#15). Dictation works again: OpenAI
+  had retired the old voice format. By @Lyric71 (#17), with fixes on top.
 
 **Known gaps / explicit follow-ups:**
 
@@ -459,7 +505,7 @@ $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=OutlookAI d
   "VSTO2\OutlookAI.sln" /restore /p:RestorePackagesConfig=true /p:Configuration=Debug `
   /p:Platform="Any CPU" /p:ManifestCertificateThumbprint=$($cert.Thumbprint)
 
-# Test (1114 tests, all passing)
+# Test (1170 tests, all passing)
 & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" `
   "VSTO2\OutlookAI.Tests\bin\Debug\net472\OutlookAI.Tests.dll"
 

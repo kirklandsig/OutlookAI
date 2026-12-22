@@ -485,7 +485,12 @@ namespace OutlookAI.Services.Tools
                     }
 
                     draft.Subject = args.Subject ?? "";
-                    draft.Body = args.BodyPlaintext ?? "";
+                    if (string.IsNullOrEmpty(args.InReplyToMessageId))
+                        draft.Body = args.BodyPlaintext ?? "";
+                    else if (draft.BodyFormat == Outlook.OlBodyFormat.olFormatPlain)
+                        draft.Body = (args.BodyPlaintext ?? "").Trim() + "\r\n\r\n" + draft.Body;
+                    else
+                        draft.HTMLBody = MailHtml.InsertAtStart(draft.HTMLBody, args.BodyPlaintext);
                     if (args.To != null && args.To.Count > 0)
                         draft.To = string.Join("; ", args.To);
                     if (args.Cc != null && args.Cc.Count > 0)
