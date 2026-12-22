@@ -14,11 +14,11 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
-        public void Format_NonUtcOffset_NormalizedToUtcBeforeDateExtract()
+        public void Format_AnEveningEmail_BelongsToTheLocalDay()
         {
-            // 2026-05-14 02:00 +04:00 == 2026-05-13 22:00 UTC. Bucket should be 2026-05-13.
-            var dt = new DateTimeOffset(2026, 5, 14, 2, 0, 0, TimeSpan.FromHours(4));
-            Assert.Equal("2026-05-13", DateBucketFormatter.Format(dt));
+            // 21:30 in New York is already the next day in UTC.
+            var dt = new DateTimeOffset(2026, 5, 14, 21, 30, 0, TimeSpan.FromHours(-4));
+            Assert.Equal("2026-05-14", DateBucketFormatter.Format(dt));
         }
 
         [Fact]

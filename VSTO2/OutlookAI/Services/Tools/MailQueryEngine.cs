@@ -654,7 +654,7 @@ namespace OutlookAI.Services.Tools
             try
             {
                 return time.Kind == DateTimeKind.Utc
-                    ? new DateTimeOffset(time)
+                    ? new DateTimeOffset(time).ToLocalTime()
                     : new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Local));
             }
             catch (ArgumentOutOfRangeException) { return DateTimeOffset.MinValue; }
