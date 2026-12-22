@@ -532,8 +532,15 @@ namespace OutlookAI.Services
                 new JProperty("include", new JArray()));
         }
 
+        // An effort the model doesn't take is left out rather than sent.
+        private static JToken Reasoning(Models.ModelCatalog catalog, string model, string effort)
+        {
+            var wireEffort = catalog.ResolveWireEffort(model, effort);
+            return wireEffort != null ? (JToken)new JObject(new JProperty("effort", wireEffort)) : JValue.CreateNull();
+        }
+
         internal Task<string> DraftReplyAsync(string subject, string sender, string body,
-            string instructions, bool replyAll, CancellationToken ct)
+            string instructions, bool replyAll, string reasoningEffort, CancellationToken ct)
         {
             var system = "Write only the ready-to-send body of a professional email reply in plain text. " +
                 "Use the language of the sender's latest message, even if the user's instructions are in another language, " +
@@ -547,7 +554,10 @@ namespace OutlookAI.Services
                 ["instructions"] = instructions,
                 ["originalEmail"] = new JObject { ["from"] = sender, ["subject"] = subject, ["body"] = body }
             };
-            return SendResponsesAsync(BuildResponsesRequest(system, input.ToString(Newtonsoft.Json.Formatting.None)), ct);
+            var request = BuildResponsesRequest(system, input.ToString(Newtonsoft.Json.Formatting.None));
+            request["reasoning"] = Reasoning(Config.ModelCatalog, (string)request["model"],
+                string.IsNullOrEmpty(reasoningEffort) ? Config.ReasoningEffort : reasoningEffort);
+            return SendResponsesAsync(request, ct);
         }
 
         public async Task<string> ProcessEmailAsync(

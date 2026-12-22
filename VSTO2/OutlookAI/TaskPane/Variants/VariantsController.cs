@@ -209,7 +209,6 @@ namespace OutlookAI.TaskPane.Variants
                 _cardsPanel.SetBounds(14, 251, width, Math.Max(120, _host.ClientSize.Height - 264));
                 foreach (Control card in _cardsPanel.Controls) card.Width = Math.Max(232, width - 21);
             };
-            _btnCancel.VisibleChanged += (s, e) => _btnRegenerateAll.Visible = !_btnCancel.Visible;
             _host.ClientSizeChanged += (s, e) => arrange();
             arrange();
 
@@ -245,6 +244,13 @@ namespace OutlookAI.TaskPane.Variants
             PopulateReasoningChoices(_cmbReasoning.SelectedItem as string);
         }
 
+        // The two share one place.
+        internal void ShowCancel(bool generating)
+        {
+            _btnCancel.Visible = generating;
+            _btnRegenerateAll.Visible = !generating;
+        }
+
         private void OnGenerateClick(object sender, EventArgs e)
         {
             _ = GenerateAsync(replace: true);
@@ -265,7 +271,7 @@ namespace OutlookAI.TaskPane.Variants
             _generating = true;
             _activeCts = new CancellationTokenSource();
             SetUiEnabled(false);
-            _btnCancel.Visible = true;
+            ShowCancel(true);
             SetStatus("Generating...", isError: false);
 
             TurnResult result = null;
@@ -399,7 +405,7 @@ namespace OutlookAI.TaskPane.Variants
             {
                 _generating = false;
                 SetUiEnabled(true);
-                _btnCancel.Visible = false;
+                ShowCancel(false);
                 _activeCts?.Dispose();
                 _activeCts = null;
             }

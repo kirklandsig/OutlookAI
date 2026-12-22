@@ -22,7 +22,7 @@ namespace OutlookAI
         // ============================================================
 
         public const string DefaultAdminPassword = "admin";
-        public const string DefaultVoiceModel = "gpt-realtime-1.5";
+        public const string DefaultVoiceModel = "gpt-transcribe";
         public const string DefaultCodexAuthPath = @"C:\ProgramData\OutlookAI\auth.json";
         public const string DefaultReasoningEffort = ReasoningEffortNames.Auto;
         public const bool DefaultWriteToolsEnabled = true;
@@ -423,9 +423,12 @@ namespace OutlookAI
                 }
 
                 var voiceModel = root.Element("VoiceModel");
-                if (voiceModel != null && !string.IsNullOrWhiteSpace(voiceModel.Value))
+                // Installers up to v2.2.0 wrote a conversation model (gpt-realtime-1.5)
+                // here and updates keep the file; it can't transcribe.
+                if (voiceModel != null && !string.IsNullOrWhiteSpace(voiceModel.Value)
+                    && !voiceModel.Value.Trim().StartsWith("gpt-realtime", StringComparison.OrdinalIgnoreCase))
                 {
-                    values.VoiceModel = voiceModel.Value;
+                    values.VoiceModel = voiceModel.Value.Trim();
                 }
 
                 var catalogClientVersion = root.Element("ModelCatalogClientVersion");

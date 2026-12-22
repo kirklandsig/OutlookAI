@@ -179,8 +179,31 @@ namespace OutlookAI
             taskPaneControl.Bind(inspector);
             var customTaskPane = this.CustomTaskPanes.Add(taskPaneControl, "AI Assistant", inspector);
             customTaskPane.Width = 340;
+            Follow(customTaskPane);
+            ((Outlook.InspectorEvents_10_Event)inspector).Close += () => Close(customTaskPane);
             customTaskPane.Visible = true;
             TraceLog.Write("Inspector CustomTaskPane.Visible = true", "ThisAddIn");
+        }
+
+        // Controls inside a pane aren't told when the pane is hidden.
+        private static void Follow(CustomTaskPane pane)
+        {
+            pane.VisibleChanged += (s, e) =>
+            {
+                if (!pane.Visible) (pane.Control as IHideAware)?.OnHidden();
+            };
+        }
+
+        // Outlook keeps the panes of closed windows, and may reuse the window.
+        private void Close(CustomTaskPane pane)
+        {
+            try
+            {
+                var content = pane.Control;
+                CustomTaskPanes.Remove(pane);
+                content.Dispose();
+            }
+            catch (Exception ex) { TraceLog.Write("Close pane error: " + ex, "ThisAddIn"); }
         }
 
         private void ShowExplorerTaskPane(Outlook.Explorer explorer)
@@ -203,6 +226,8 @@ namespace OutlookAI
             paneControl.Bind(explorer);
             var ctp = this.CustomTaskPanes.Add(paneControl, "AI Assistant", explorer);
             ctp.Width = 340;
+            Follow(ctp);
+            ((Outlook.ExplorerEvents_10_Event)explorer).Close += () => Close(ctp);
             ctp.Visible = true;
             TraceLog.Write("Explorer CustomTaskPane.Visible = true", "ThisAddIn");
         }
@@ -286,6 +311,7 @@ namespace OutlookAI
             paneControl.Bind(explorer);
             var ctp = this.CustomTaskPanes.Add(paneControl, "Inbox Reports", explorer);
             ctp.Width = 340;
+            ((Outlook.ExplorerEvents_10_Event)explorer).Close += () => Close(ctp);
             ctp.Visible = true;
             TraceLog.Write("Reports CustomTaskPane.Visible = true", "ThisAddIn");
         }

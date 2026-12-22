@@ -626,7 +626,6 @@
       $mic.title = listening ? 'Stop dictation' : 'Start dictation';
       $mic.setAttribute('aria-label', $mic.title);
       window.outlookai.setComposerEnabled(!listening && !busy, busy);
-      $btnClear.disabled = listening || busy;
       $mic.disabled = busy;
       $reply.disabled = $replyAll.disabled = busy || !canReply;
     },
@@ -636,7 +635,8 @@
       $btnSend.disabled = !enabled;
       $btnSend.hidden = !!isStopVisible;
       $btnStop.hidden = !isStopVisible;
-      $btnClear.disabled = !enabled && !isStopVisible;
+      // Not while an answer is written: its rest would bring the message back.
+      $btnClear.disabled = !enabled;
       $btnCopy.disabled = false; // always allow copy
       if (!$actions.hidden) {
         $mic.disabled = !enabled;
@@ -747,10 +747,6 @@
         btn.title = chip.prompt;
         btn.addEventListener('click', function() {
           if ($input.disabled) return;
-          if (chip.action === 'replyAi' && !$actions.hidden && canReply) {
-            inboxAction('replyAi');
-            return;
-          }
           $input.value = chip.prompt;
           if (autoSubmit) {
             sendInput();
@@ -840,7 +836,7 @@
   function inboxAction(type) {
     $mic.disabled = $reply.disabled = $replyAll.disabled = true;
     $input.disabled = $btnSend.disabled = true;
-    postToHost({ type: type, payload: { text: $input.value.trim() } });
+    postToHost({ type: type, payload: { text: $input.value.trim(), reasoning: $reasoning.value || null } });
   }
   $mic.addEventListener('click', function() { inboxAction('dictate'); });
   $reply.addEventListener('click', function() { inboxAction('replyAi'); });

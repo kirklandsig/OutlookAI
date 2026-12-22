@@ -12,7 +12,6 @@ namespace OutlookAI.TaskPane.InboxCopilot
     public sealed class QuickActionChip
     {
         public string Label { get; set; }    // shown on the button
-        public string Action { get; set; }   // optional native action instead of sending a chat prompt
         public string Prompt { get; set; }   // pre-filled into the textarea
 
         /// <summary>
@@ -53,7 +52,6 @@ namespace OutlookAI.TaskPane.InboxCopilot
                 list.Add(new QuickActionChip
                 {
                     Label = "Draft a reply",
-                    Action = "replyAi",
                     Prompt = "Draft a reply to the selected message. Match the tone of the sender.",
                 });
             }

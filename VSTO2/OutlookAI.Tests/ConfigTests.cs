@@ -40,7 +40,7 @@ namespace OutlookAI.Tests
             // Default model = the catalog's top listed, non-retired model.
             Assert.Equal("gpt-6-astra", Config.DefaultModel);
             Assert.Equal("gpt-6-astra", Config.Model);
-            Assert.Equal("gpt-realtime-1.5", Config.VoiceModel);
+            Assert.Equal("gpt-transcribe", Config.VoiceModel);
             Assert.Equal("", Config.ModelCatalogClientVersion);
         }
 
@@ -80,7 +80,22 @@ namespace OutlookAI.Tests
             Config.LoadConfigFromPaths(g, u);
 
             Assert.Equal(Config.DefaultModel, Config.Model);
-            Assert.Equal("gpt-realtime-1.5", Config.VoiceModel);
+            Assert.Equal("gpt-transcribe", Config.VoiceModel);
+        }
+
+        [Theory]
+        // Written by installers up to v2.2.0 and kept by every update since.
+        [InlineData("gpt-realtime-1.5", "gpt-transcribe")]
+        [InlineData(" gpt-realtime-2 ", "gpt-transcribe")]
+        [InlineData(" gpt-live-transcribe ", "gpt-live-transcribe")]
+        public void LoadConfigFromPaths_VoiceModel_OnlyTakesOnesThatTranscribe(string configured, string expected)
+        {
+            var (g, u) = MakeTempPaths();
+            File.WriteAllText(g, "<Config><VoiceModel>" + configured + "</VoiceModel></Config>");
+
+            Config.LoadConfigFromPaths(g, u);
+
+            Assert.Equal(expected, Config.VoiceModel);
         }
 
         [Fact]

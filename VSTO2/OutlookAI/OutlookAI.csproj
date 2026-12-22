@@ -384,6 +384,7 @@
     <Compile Include="Services\QuickTools\PixelBuffer.cs" />
     <Compile Include="Services\QuickTools\QuickToolsRunFolder.cs" />
     <Compile Include="Services\QuickTools\ReviewPage.cs" />
+    <Compile Include="Services\DictationRecorder.cs" />
     <Compile Include="Services\RealtimeVoiceService.cs" />
     <Compile Include="Services\ToolDispatcher.cs" />
     <Compile Include="Services\Tools\AggregateMessagesArgs.cs" />
@@ -404,6 +405,7 @@
     <Compile Include="Services\Tools\IMailReader.cs" />
     <Compile Include="Services\Tools\MailAccessException.cs" />
     <Compile Include="Services\Tools\MailFilter.cs" />
+    <Compile Include="Services\Tools\MailHtml.cs" />
     <Compile Include="Services\Tools\MailFolder.cs" />
     <Compile Include="Services\Tools\MailFolderCache.cs" />
     <Compile Include="Services\Tools\MailQueryEngine.cs" />
@@ -460,6 +462,8 @@
     <Compile Include="TaskPane\AITaskPane.Designer.cs">
       <DependentUpon>AITaskPane.cs</DependentUpon>
     </Compile>
+    <Compile Include="TaskPane\IHideAware.cs" />
+    <Compile Include="TaskPane\WordDraft.cs" />
     <Compile Include="TaskPane\Chat\ChatController.cs" />
     <Compile Include="TaskPane\Chat\ExportBridge.cs" />
     <Compile Include="TaskPane\Chat\WebView2Bootstrap.cs" />
@@ -467,7 +471,8 @@
     <Compile Include="TaskPane\InboxCopilot\QuickActionChip.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotPromptBuilder.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotController.cs" />
-    <Compile Include="TaskPane\InboxCopilot\InboxActions.cs" />
+    <Compile Include="TaskPane\InboxCopilot\ReplyActions.cs" />
+    <Compile Include="TaskPane\InboxCopilot\ExplorerReplyWindow.cs" />
     <Compile Include="TaskPane\InboxCopilot\InboxCopilotPane.cs">
       <SubType>UserControl</SubType>
     </Compile>

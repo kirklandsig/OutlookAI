@@ -187,6 +187,8 @@ namespace OutlookAI.TaskPane.Chat
                         try { _activeCts?.Cancel(); } catch { }
                         break;
                     case "clear":
+                        // The answer being written would come back without its beginning.
+                        if (_turnInFlight) break;
                         _replies.Clear();
                         _store.Clear();
                         _ = RunScript("outlookai.clear();");

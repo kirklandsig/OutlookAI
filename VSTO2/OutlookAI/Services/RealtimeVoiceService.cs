@@ -21,9 +21,10 @@ namespace OutlookAI.Services
             _auth = auth ?? throw new ArgumentNullException(nameof(auth));
         }
 
-        public async Task<string> TranscribeAsync(Stream pcm, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<string> TranscribeAsync(byte[] pcm, CancellationToken cancellationToken)
         {
-            if (pcm == null) throw new ArgumentNullException(nameof(pcm));
+            if (pcm.Length < SampleRate) // half a second
+                throw new InvalidOperationException("Recording too short. Please try again.");
             var token = await _auth.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
             using (var ws = new ClientWebSocket())
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -34,22 +35,22 @@ namespace OutlookAI.Services
                 {
                     timeout.CancelAfter(TimeSpan.FromSeconds(20));
                     await ws.ConnectAsync(new Uri(RealtimeBaseUrl + "?intent=transcription"), ct).ConfigureAwait(false);
-                    await SendAsync(ws, SessionUpdate(), ct).ConfigureAwait(false);
+                    await SendAsync(ws, SessionUpdate(Config.VoiceModel), ct).ConfigureAwait(false);
                     // Confirm the format and manual turn detection before sending any audio.
                     await WaitForAsync(ws, "session.updated", ct).ConfigureAwait(false);
                     timeout.CancelAfter(TimeSpan.FromSeconds(90));
-                    var buffer = new byte[AudioChunkBytes];
-                    int read;
-                    while ((read = await pcm.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                    for (var sent = 0; sent < pcm.Length; sent += AudioChunkBytes)
                     {
                         await SendAsync(ws, new JObject {
                             ["type"] = "input_audio_buffer.append",
-                            ["audio"] = Convert.ToBase64String(buffer, 0, read)
+                            ["audio"] = Convert.ToBase64String(pcm, sent, Math.Min(AudioChunkBytes, pcm.Length - sent))
                         }, ct).ConfigureAwait(false);
                     }
                     await SendAsync(ws, new JObject { ["type"] = "input_audio_buffer.commit" }, ct).ConfigureAwait(false);
                     var result = await WaitForAsync(ws, "conversation.item.input_audio_transcription.completed", ct).ConfigureAwait(false);
-                    return ((string)result["transcript"] ?? "").Trim();
+                    var words = ((string)result["transcript"] ?? "").Trim();
+                    if (words.Length == 0) throw new InvalidOperationException("No speech detected. Please try again.");
+                    return words;
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -69,14 +70,14 @@ namespace OutlookAI.Services
             }
         }
 
-        internal static JObject SessionUpdate() => new JObject {
+        internal static JObject SessionUpdate(string model) => new JObject {
             ["type"] = "session.update",
             ["session"] = new JObject {
                 ["type"] = "transcription",
                 ["audio"] = new JObject {
                     ["input"] = new JObject {
                         ["format"] = new JObject { ["type"] = "audio/pcm", ["rate"] = SampleRate },
-                        ["transcription"] = new JObject { ["model"] = "gpt-4o-mini-transcribe" },
+                        ["transcription"] = new JObject { ["model"] = model },
                         ["turn_detection"] = JValue.CreateNull()
                     }
                 }
