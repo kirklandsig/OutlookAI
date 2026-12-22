@@ -13,14 +13,16 @@ namespace OutlookAI.Services.Tools
     /// </summary>
     public interface IOutlookSurface
     {
+        /// <summary>A new question starts: what earlier ones left remembered may be out of date.</summary>
+        void BeginTurn();
         ComposeStateResult GetCurrentComposeState(bool includeFullBody);
-        IReadOnlyList<FolderResult> ListFolders();
+        FolderListResult ListFolders(CancellationToken ct = default(CancellationToken));
         SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken));
         MessageDetail ReadMessage(string messageId, bool includeFullBody);
         IReadOnlyList<MessageDetail> ReadMessages(string[] ids, bool includeBody, int maxItems, CancellationToken ct = default(CancellationToken));
         CountResult CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken));
         AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken));
-        IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads);
+        RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, CancellationToken ct = default(CancellationToken));
         FileSavedResult ExportExcel(ExportExcelArgs args, CancellationToken ct = default(CancellationToken));
         FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken));
         CreatedDraft CreateDraft(CreateDraftArgs args, CancellationToken ct = default(CancellationToken));
@@ -76,6 +78,14 @@ namespace OutlookAI.Services.Tools
         public string Name { get; set; }
         public string ParentId { get; set; }
         public int ItemCount { get; set; }
+    }
+
+    public sealed class FolderListResult
+    {
+        public IReadOnlyList<FolderResult> Folders { get; set; } = new FolderResult[0];
+        /// <summary>Mail folders in the profile; more than <see cref="Folders"/> when the list is cut.</summary>
+        public int Total { get; set; }
+        public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
     }
 
     public sealed class SearchMessagesArgs
@@ -155,6 +165,12 @@ namespace OutlookAI.Services.Tools
         public int MessageCount { get; set; }
         public string Snippet { get; set; }
         public string ThreadId { get; set; }
+    }
+
+    public sealed class RecentThreadsResult
+    {
+        public IReadOnlyList<ThreadSummary> Threads { get; set; } = new ThreadSummary[0];
+        public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
     }
 
     public sealed class CreateDraftArgs

@@ -49,6 +49,8 @@ namespace OutlookAI
             try
             {
                 AuthService = new CodexAuthService(Config.CodexAuthPath);
+                // Outlook doesn't raise the add-in's Shutdown event when it exits.
+                ((Outlook.ApplicationEvents_11_Event)Application).Quit += () => AuthService.Dispose();
                 ChatService = new CodexChatService(AuthService);
                 VoiceService = new RealtimeVoiceService(AuthService);
 

@@ -87,6 +87,7 @@ namespace OutlookAI.Services
             if (toolHost == null) throw new ArgumentNullException(nameof(toolHost));
             if (sink == null) sink = new ChatEventSink();
 
+            toolHost.BeginTurn();
             context.History.Add(new JObject(
                 new JProperty("type", "message"),
                 new JProperty("role", "user"),

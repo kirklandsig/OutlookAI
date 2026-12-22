@@ -12,6 +12,8 @@ namespace OutlookAI.Services
     /// </summary>
     internal static class FileLock
     {
+        private const int MissingRefusals = 5;
+
         /// <summary>Waits up to <paramref name="timeout"/>, then throws <see cref="TimeoutException"/>.</summary>
         public static FileStream Acquire(string lockPath, TimeSpan timeout)
         {
@@ -32,18 +34,27 @@ namespace OutlookAI.Services
 
         private static FileStream TryAcquire(string lockPath, DateTime deadline)
         {
-            try
+            for (var refused = 1; ; refused++)
             {
-                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                // Held by another writer, or its delete still pending (which
-                // surfaces as access denied). A missing file that we may not
-                // create is a real permission problem: report it.
-                if (ex is UnauthorizedAccessException && !File.Exists(lockPath)) throw;
-                if (DateTime.UtcNow >= deadline) throw new TimeoutException("Timed out waiting for " + lockPath, ex);
-                return null;
+                try
+                {
+                    return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Held by another writer, or its delete still pending (which
+                    // surfaces as access denied). A missing file that we may not
+                    // create is a real permission problem, but a delete that
+                    // ends right here looks the same once, so ask again first.
+                    if (ex is UnauthorizedAccessException && !File.Exists(lockPath))
+                    {
+                        if (refused == MissingRefusals) throw;
+                        Thread.Sleep(10);
+                        continue;
+                    }
+                    if (DateTime.UtcNow >= deadline) throw new TimeoutException("Timed out waiting for " + lockPath, ex);
+                    return null;
+                }
             }
         }
     }

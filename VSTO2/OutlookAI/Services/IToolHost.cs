@@ -9,6 +9,9 @@ namespace OutlookAI.Services
     /// </summary>
     public interface IToolHost
     {
+        /// <summary>Called once per user message, before any tool runs for it.</summary>
+        void BeginTurn();
+
         Task<string> DispatchAsync(string toolName, string argsJson, CancellationToken ct);
     }
 }

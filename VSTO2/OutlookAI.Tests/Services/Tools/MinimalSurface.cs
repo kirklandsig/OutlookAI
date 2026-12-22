@@ -14,7 +14,8 @@ namespace OutlookAI.Tests.Services.Tools
     {
         public virtual ComposeStateResult GetCurrentComposeState(bool includeFullBody)
             => throw new System.NotImplementedException();
-        public virtual IReadOnlyList<FolderResult> ListFolders()
+        public virtual void BeginTurn() { }
+        public virtual FolderListResult ListFolders(CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
         public virtual SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
@@ -26,7 +27,7 @@ namespace OutlookAI.Tests.Services.Tools
             => throw new System.NotImplementedException();
         public virtual AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads)
+        public virtual RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
         public virtual FileSavedResult ExportExcel(ExportExcelArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();

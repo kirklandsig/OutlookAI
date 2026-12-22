@@ -18,6 +18,7 @@ namespace OutlookAI.Tests.Services.Tools
             public string Id = Guid.NewGuid().ToString("N");
             public string Subject = "";
             public string From = "Alice";
+            public string To = "bob@example.com; carol@example.com";
             public DateTime Received = new DateTime(2026, 5, 1);
             public string Preview = "preview";
             public byte[] Conversation;
@@ -36,6 +37,7 @@ namespace OutlookAI.Tests.Services.Tools
         public List<MailFolder> Broken { get; } = new List<MailFolder>();
         public List<string> PrimaryNames { get; } = new List<string>();
         public Dictionary<string, string> Bodies { get; } = new Dictionary<string, string>();
+        public Dictionary<MailField, string> FullTexts { get; } = new Dictionary<MailField, string>();
         public string Current { get; set; }
         public int Stores { get; set; } = 1;
 
@@ -60,7 +62,8 @@ namespace OutlookAI.Tests.Services.Tools
                     Name = name,
                     IsMail = mail,
                     ParentEntryId = parentFolder?.Info.EntryId,
-                    Depth = parentFolder == null ? 0 : parentFolder.Info.Depth + 1,
+                    ParentName = parentFolder?.Info.Name,
+                    Depth = parentFolder == null ? 1 : parentFolder.Info.Depth + 1,
                 },
                 Messages = messages.ToList(),
             };
@@ -118,10 +121,10 @@ namespace OutlookAI.Tests.Services.Tools
 
         public int CountItems(MailFolder folder) => Folders.Single(f => f.Info.EntryId == folder.EntryId).Messages.Count;
 
-        public string ReadBody(string entryId, string storeId)
+        public string ReadText(string entryId, string storeId, MailField field)
         {
             BodiesOpened++;
-            return Bodies[entryId];
+            return field == MailField.BodyPreview ? Bodies[entryId] : FullTexts[field];
         }
 
         private sealed class Table : IMailTable
@@ -167,7 +170,7 @@ namespace OutlookAI.Tests.Services.Tools
                     case MailField.ConversationTopic: return message.Subject;
                     case MailField.SenderName: return message.From;
                     case MailField.SenderEmail: return "sender@example.com";
-                    case MailField.To: return "bob@example.com; carol@example.com";
+                    case MailField.To: return message.To;
                     case MailField.ReceivedTime: return message.Received;
                     case MailField.HasAttachments: return true;
                     case MailField.BodyPreview: return message.Preview;

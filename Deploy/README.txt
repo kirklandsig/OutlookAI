@@ -400,6 +400,10 @@ Search takes very long on large mailboxes:
   - A search covers every mail folder of every mailbox in the profile and
     stops after 60 seconds, saying which part it did not reach. Counts,
     statistics and Excel exports have no limit; Stop ends them.
+  - Deleted Items, Junk, Drafts and Outlook's own technical folders are
+    left out unless that folder or its whole mailbox is picked.
+  - The first search for a question lists every folder, so folders made just
+    before are found; further searches for the same question reuse the list.
   - A sender, a date range or a folder makes a search much faster. A search
     on body text alone has to read every message.
   - Each scan writes one line of timings (no search terms or subjects) to

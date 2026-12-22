@@ -595,6 +595,43 @@ namespace OutlookAI.Tests.Deploy
         }
 
         [Fact]
+        public void Update_ARollbackThatIsBlocked_IsFinishedByTheNextRun()
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                sandbox.WriteRelease("1_0_0_10", "new");
+
+                var r = sandbox.Run(Stage, "2",
+                    "function Assert-OutlookAIPayload { $script:open = [System.IO.File]::Open((Join-Path $InstallPath 'OutlookAI.dll'), 'Open', 'Read', 'None'); throw 'a file is gone' }",
+                    "try { . (Get-InstallerStep 3) | Out-Null; 'swap=ok' } catch { 'swap=' + $_.Exception.Message }",
+                    "$script:open.Dispose()",
+                    "'unfinished=' + -not (Test-Path (Join-Path $InstallPath 'OutlookAI.vsto'))",
+                    RestoreVersion);
+
+                Assert.Contains("a file is gone", r["swap"]);
+                Assert.Contains("can't come back yet", r["swap"]);
+                Assert.Equal("True", r["unfinished"]);
+                Assert.Contains("OutlookAI.vsto", r["left"]);
+                Assert.Equal("old", sandbox.Installed("OutlookAI.dll"));
+                Assert.Equal("old", sandbox.Installed("Application Files\\OutlookAI_1_0_0_4\\OutlookAI.dll.deploy"));
+            }
+        }
+
+        [Fact]
+        public void Update_InterruptedInstall_ComesBackEvenIfTheInstallFolderWasDeleted()
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                sandbox.WriteRelease("1_0_0_10", "new");
+
+                var r = sandbox.Run(Stage, "2", "[System.IO.Directory]::Delete($InstallPath, $true)", RestoreVersion);
+
+                Assert.Equal("Application Files,OutlookAI.dll,OutlookAI.vsto,version.json", r["left"]);
+                Assert.Equal("old", sandbox.Installed("OutlookAI.dll"));
+            }
+        }
+
+        [Fact]
         public void Order_ChecksTheReleaseFirst_AndRecordsTheVersionLast()
         {
             var src = File.ReadAllText(RepoFiles.Find("Deploy", "Install-OutlookAI.ps1"));

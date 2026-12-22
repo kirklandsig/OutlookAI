@@ -17,9 +17,11 @@ namespace OutlookAI.Services.Tools
         public int FoldersSearched { get; internal set; }
         public bool TimedOut { get; internal set; }
         public bool FolderLimitReached { get; internal set; }
+        /// <summary>Recipients were matched against an address, but Outlook lists them by display name.</summary>
+        public bool RecipientByAddress { get; internal set; }
         public IReadOnlyList<string> UnreadableFolders => _unreadable;
 
-        public bool Complete => !TimedOut && !FolderLimitReached && _unreadable.Count == 0;
+        public bool Complete => !TimedOut && !FolderLimitReached && !RecipientByAddress && _unreadable.Count == 0;
 
         internal void AddUnreadable(string folderName)
         {
@@ -45,7 +47,11 @@ namespace OutlookAI.Services.Tools
             {
                 reasons.Add("the mailbox has more folders than one search covers; search the rest by folder_id");
             }
-            return "Not everything was searched: " + string.Join("; ", reasons) + ".";
+            if (RecipientByAddress)
+            {
+                reasons.Add("Outlook lists recipients by display name, so mail sent to an address is found only where the address itself is shown; search again with the person's name");
+            }
+            return "Some mail may be missing: " + string.Join("; ", reasons) + ".";
         }
 
         internal void WriteTo(JObject json)

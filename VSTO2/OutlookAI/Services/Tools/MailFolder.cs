@@ -9,7 +9,10 @@ namespace OutlookAI.Services.Tools
         public string EntryId { get; set; }
         public string StoreId { get; set; }
         public string ParentEntryId { get; set; }
+        public string ParentName { get; set; }
         public string Name { get; set; }
+
+        /// <summary>0 for the mailbox itself, or for the folder a subtree was read from.</summary>
         public int Depth { get; set; }
         public bool IsMail { get; set; }
 

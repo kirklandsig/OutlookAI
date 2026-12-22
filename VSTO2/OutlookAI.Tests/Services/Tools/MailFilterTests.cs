@@ -143,6 +143,15 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void Unflagged_IncludesMailThatWasNeverFlagged()
+        {
+            var f = MailFilter.Build(new SearchMessagesArgs { FlagStatus = "unflagged" });
+
+            const string flag = "\"http://schemas.microsoft.com/mapi/proptag/0x10900003\"";
+            Assert.EndsWith("(" + flag + " IS NULL OR " + flag + " <> 2)", f);
+        }
+
+        [Fact]
         public void SubjectContains_AddsSubjectLikeClause()
         {
             var f = MailFilter.Build(new SearchMessagesArgs { SubjectContains = "plan" });

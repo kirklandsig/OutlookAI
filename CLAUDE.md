@@ -95,7 +95,10 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
 - Outlook COM access goes through `OutlookThreadMarshaller` onto the UI
   thread. Mailbox-wide work belongs in `MailQueryEngine`: small steps run in
   40 ms slices, folders that fail go into `MailScanCoverage`, and results
-  carry it so a partial scan is never reported as complete. Reopen messages
+  carry it so a partial scan is never reported as complete. The folder list
+  is remembered for one question (`IToolHost.BeginTurn` drops it). System
+  folder names count only where Outlook puts them (`FolderClassifier`), so a
+  client's own "Drafts" is searched. Reopen messages
   and folders with their StoreID (`IdResolver.TryResolve`).
 - `OutlookAI.dll.config` has no redirects for packages other than the ones
   MSBuild generates, while the test host generates its own. A package bump
@@ -104,6 +107,11 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
 - WinForms buttons need explicit `ForeColor`/`BackColor` and
   `UseVisualStyleBackColor = false`; Windows Server 2025 renders them blank
   otherwise.
+- `auth.json` is shared by every RDS session and its refresh token works
+  once: renew only through `CodexAuthService`, which holds the cross-process
+  lock and re-reads the file first.
+- Only `response.completed` ends a Responses stream successfully
+  (`ResponsesStream`); anything else is an unfinished answer.
 - Test seams are `internal` (e.g. `SettingsForm.SaveSettings`,
   `Config.SaveSettingsTo`, `Config.Clock`), visible to the tests through
   `InternalsVisibleTo`.
@@ -114,6 +122,10 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
 - Steps are delimited by `# --- N.` banners, which `InstallScriptConfigTests`
   uses to slice them; keep the banners.
 - Updates keep both `config.xml` files and the per-user files.
+- The new version is staged and checked in `OutlookAI.new` before anything
+  changes; the current one waits in `OutlookAI.old`. A missing
+  `OutlookAI.vsto` means an unfinished swap, so it leaves first and arrives
+  last. `version.json` is written at the very end.
 
 ### Testing
 - Tests that touch `Config` statics use `[Collection("Config")]` and

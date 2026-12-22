@@ -31,6 +31,8 @@ namespace OutlookAI.Services.Tools
         private const int RowBatch = 50;
         private const int ProbeBatch = 5;
         private const int BulkBatch = 500;
+        // Outlook cuts a table's text columns at 255 characters.
+        private const int MaybeCutLength = 250;
 
         private static readonly MailField[] SummaryFields =
         {
@@ -78,6 +80,8 @@ namespace OutlookAI.Services.Tools
             Run(SearchSteps(args, folders, hits, scan), ct);
             hits.Trim();
             if (args.IncludeSnippets) Run(PreviewSteps(hits.Items, scan), ct);
+            Run(LongTextSteps(hits.Items, scan), ct);
+            scan.Coverage.RecipientByAddress = IsAddress(args.To);
             scan.WriteTrace(hits.Total);
 
             return new SearchResult
@@ -96,6 +100,7 @@ namespace OutlookAI.Services.Tools
             var folders = ResolveFolders(args.FolderId, args.Scope, false, scan, ct);
             var result = new CountResult { Coverage = scan.Coverage };
             Run(CountSteps(MailFilter.Build(args), folders, scan, (folder, rows) => result.Count += rows), ct);
+            scan.Coverage.RecipientByAddress = IsAddress(args.To);
             scan.WriteTrace(result.Count);
             return result;
         }
@@ -140,22 +145,28 @@ namespace OutlookAI.Services.Tools
             };
         }
 
-        public IReadOnlyList<FolderResult> ListFolders(CancellationToken ct)
+        /// <summary>The next mailbox-wide operation reads the folder tree again.</summary>
+        public void ForgetFolders() => _folderCache.Clear();
+
+        public FolderListResult ListFolders(CancellationToken ct)
         {
             var scan = new Scan("list_folders");
-            var listed = AllFolders(false, scan, ct)
+            var all = AllFolders(false, scan, ct).Where(f => f.IsMail).ToList();
+            // Nearest the top first, so a long list still shows every mailbox.
+            var listed = all
                 .Where(f => f.Depth <= MaxListedDepth)
+                .OrderBy(f => f.Depth)
                 .Take(MaxListedFolders)
                 .ToList();
             var results = new List<FolderResult>(listed.Count);
             Run(ListSteps(listed, results, scan), ct);
             scan.WriteTrace(results.Count);
-            return results;
+            return new FolderListResult { Folders = results, Total = all.Count, Coverage = scan.Coverage };
         }
 
-        public IReadOnlyList<ThreadSummary> RecentThreads(string correspondent, int maxThreads, CancellationToken ct)
+        public RecentThreadsResult RecentThreads(string correspondent, int maxThreads, CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(correspondent) || maxThreads < 1) return new ThreadSummary[0];
+            if (string.IsNullOrWhiteSpace(correspondent) || maxThreads < 1) return new RecentThreadsResult();
             var scan = new Scan("recent_threads");
             var folders = OnUi(() => _reader.PrimaryFolders(), ct);
             var threads = new Dictionary<string, MailThread>(StringComparer.Ordinal);
@@ -163,15 +174,20 @@ namespace OutlookAI.Services.Tools
 
             var recent = threads.Values.OrderByDescending(t => t.Newest.ReceivedAt).Take(maxThreads).ToList();
             Run(PreviewSteps(recent.Select(t => t.Newest).ToList(), scan), ct);
+            scan.Coverage.RecipientByAddress = IsAddress(correspondent);
             scan.WriteTrace(threads.Count);
-            return recent.Select(t => new ThreadSummary
+            return new RecentThreadsResult
             {
-                ThreadTopic = t.Newest.Subject,
-                LastMessageAt = t.Newest.ReceivedAt,
-                MessageCount = t.Count,
-                Snippet = MailText.Snippet(t.Newest.Preview),
-                ThreadId = _ids.Shorten(t.Key),
-            }).ToList();
+                Threads = recent.Select(t => new ThreadSummary
+                {
+                    ThreadTopic = t.Newest.Subject,
+                    LastMessageAt = t.Newest.ReceivedAt,
+                    MessageCount = t.Count,
+                    Snippet = MailText.Snippet(t.Newest.Preview),
+                    ThreadId = _ids.Shorten(t.Key),
+                }).ToList(),
+                Coverage = scan.Coverage,
+            };
         }
 
         // ---------- folders ----------
@@ -199,7 +215,7 @@ namespace OutlookAI.Services.Tools
                 // mail, so later folders only need a glance to be ruled out.
                 var primary = PrimaryIds(ct);
                 folders = AllFolders(freshList, scan, ct)
-                    .Where(IsSearchable)
+                    .Where(f => f.IsMail && !_classifier.IsSystemFolder(f.Name, f.ParentName, f.Depth))
                     .OrderBy(f => primary.Contains(f.EntryId) ? 0 : 1)
                     .ToList();
                 if (folders.Count == 0)
@@ -222,9 +238,9 @@ namespace OutlookAI.Services.Tools
             {
                 throw new MailAccessException("folder_not_found", "Outlook could not open that folder: " + ex.Message + next, ex);
             }
-            // The folder that was asked for is searched even when a mailbox-wide
-            // search would skip it (Deleted Items, Drafts).
-            return subtree.Where((f, i) => i == 0 || IsSearchable(f)).ToList();
+            // Everything in the folder that was asked for counts, also what a
+            // mailbox-wide search would skip (Deleted Items, Drafts).
+            return subtree.Where((f, i) => i == 0 || f.IsMail).ToList();
         }
 
         private IReadOnlyList<MailFolder> AllFolders(bool fresh, Scan scan, CancellationToken ct)
@@ -266,8 +282,6 @@ namespace OutlookAI.Services.Tools
                 return new HashSet<string>();
             }
         }
-
-        private bool IsSearchable(MailFolder folder) => !_classifier.IsSystemFolder(folder.Name, folder.IsMail);
 
         private void Walk(IEnumerable<MailFolder> source, List<MailFolder> into, Scan scan, CancellationToken ct)
         {
@@ -392,7 +406,7 @@ namespace OutlookAI.Services.Tools
                 {
                     yield return true;
                     if (table == null) continue;
-                    var remaining = ThreadRowsPerFolder;
+                    var remaining = table.Sorted ? ThreadRowsPerFolder : int.MaxValue;
                     while (remaining > 0)
                     {
                         IReadOnlyList<object[]> page;
@@ -431,7 +445,11 @@ namespace OutlookAI.Services.Tools
             {
                 var count = 0;
                 try { count = _reader.CountItems(folder); }
-                catch (Exception ex) when (IsOutlookFailure(ex)) { TraceFailure("item count", ex); }
+                catch (Exception ex) when (IsOutlookFailure(ex))
+                {
+                    scan.Coverage.AddUnreadable(folder.Name);
+                    TraceFailure("item count", ex);
+                }
                 results.Add(new FolderResult
                 {
                     Id = _ids.Shorten(folder.EntryId, folder.StoreId),
@@ -451,11 +469,44 @@ namespace OutlookAI.Services.Tools
             {
                 if (!string.IsNullOrWhiteSpace(hit.Preview) || hit.EntryId.Length == 0) continue;
                 var clock = Stopwatch.StartNew();
-                try { hit.Preview = _reader.ReadBody(hit.EntryId, hit.Folder.StoreId); }
+                try { hit.Preview = _reader.ReadText(hit.EntryId, hit.Folder.StoreId, MailField.BodyPreview); }
                 catch (Exception ex) when (IsOutlookFailure(ex)) { TraceFailure("message body", ex); }
                 scan.BodyMs += clock.ElapsedMilliseconds;
                 scan.BodiesOpened++;
                 yield return true;
+            }
+        }
+
+        private IEnumerable<bool> LongTextSteps(IReadOnlyList<Hit> hits, Scan scan)
+        {
+            foreach (var hit in hits)
+            {
+                if (hit.To.Length >= MaybeCutLength)
+                {
+                    hit.To = InFull(hit, MailField.To, hit.To, scan);
+                    yield return true;
+                }
+                if (hit.Subject.Length >= MaybeCutLength)
+                {
+                    hit.Subject = InFull(hit, MailField.Subject, hit.Subject, scan);
+                    yield return true;
+                }
+            }
+        }
+
+        private string InFull(Hit hit, MailField field, string cut, Scan scan)
+        {
+            var clock = Stopwatch.StartNew();
+            try { return _reader.ReadText(hit.EntryId, hit.Folder.StoreId, field) ?? cut; }
+            catch (Exception ex) when (IsOutlookFailure(ex))
+            {
+                TraceFailure("long " + field, ex);
+                return cut + "...";
+            }
+            finally
+            {
+                scan.BodyMs += clock.ElapsedMilliseconds;
+                scan.BodiesOpened++;
             }
         }
 
@@ -559,6 +610,8 @@ namespace OutlookAI.Services.Tools
 
         private static void TraceFailure(string what, Exception ex)
             => TraceLog.Write("could not read " + what + ": " + ex.GetType().Name + " 0x" + ex.HResult.ToString("X8"), "MailQuery");
+
+        private static bool IsAddress(string recipient) => recipient != null && recipient.Contains("@");
 
         private static bool IsOldestFirst(string sortOrder)
             => string.Equals(sortOrder, "oldest", StringComparison.OrdinalIgnoreCase);

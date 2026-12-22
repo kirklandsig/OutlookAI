@@ -66,6 +66,7 @@ namespace OutlookAI.Tests.Services
                     Assert.Equal("hello", sink.StreamedText.ToString());
                     Assert.Single(sink.AssistantMessageFinalTexts);
                     Assert.Empty(tools.Calls);
+                    Assert.Equal(1, tools.Turns);
                     // Single round: 1 user item + 1 assistant message in history; appended duplicates assistant.
                     Assert.Equal(2, ctx.History.Count);
                     Assert.Single(result.AppendedItems);

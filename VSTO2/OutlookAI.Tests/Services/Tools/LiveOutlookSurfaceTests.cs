@@ -127,6 +127,45 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal("store-1", id.StoreId);
         }
 
+        [Fact]
+        public void EachQuestion_FindsFoldersMadeSinceTheLastOne()
+        {
+            var below = new System.Collections.Generic.List<Mock<Outlook.MAPIFolder>>();
+            var store = new Mock<Outlook.Store>();
+            store.Setup(s => s.StoreID).Returns("store-1");
+            store.Setup(s => s.GetRootFolder()).Returns(() => Folder("Mailbox", "f-root", new object[0, 0], below.ToArray()).Object as Outlook.Folder);
+            var stores = new Mock<Outlook.Stores>();
+            stores.Setup(s => s.Count).Returns(1);
+            stores.Setup(s => s[1]).Returns(store.Object);
+            _session.Setup(s => s.Stores).Returns(stores.Object);
+            var surface = Surface();
+            IToolHost pane = new OutlookToolHost(surface, includeWriteTools: false);
+
+            pane.BeginTurn();
+            Assert.Empty(surface.SearchMessages(new SearchMessagesArgs()).Messages);
+            below.Add(Folder("New matter", "f-new", new object[,] { { "m1", "Moved", "Alice", "alice@example.com", "Bob", new DateTime(2026, 5, 1), true, "Hi" } }));
+            pane.BeginTurn();
+
+            Assert.Equal("Moved", Assert.Single(surface.SearchMessages(new SearchMessagesArgs()).Messages).Subject);
+        }
+
+        [Fact]
+        public void Search_CoversAFolderWhoseTypeCannotBeRead_AndSkipsSyncFailures()
+        {
+            Func<string, object[,]> row = subject => new object[,] { { subject, subject, "Alice", "alice@example.com", "Bob", new DateTime(2026, 5, 1), true, "Hi" } };
+            var odd = Folder("Odd", "f-odd", row("found"));
+            odd.Setup(f => f.DefaultItemType).Throws(new COMException("busy"));
+            var sync = Folder("Sync Issues", "f-sync", new object[0, 0], Folder("Conflicts", "f-conflicts", row("sync copy")));
+            var stores = new Mock<Outlook.Stores>();
+            stores.Setup(s => s.Count).Returns(1);
+            stores.Setup(s => s[1]).Returns(StoreWith("Main", "store-1", Folder("Mailbox", "f-root", new object[0, 0], odd, sync)).Object);
+            _session.Setup(s => s.Stores).Returns(stores.Object);
+
+            var result = Surface().SearchMessages(new SearchMessagesArgs());
+
+            Assert.Equal("found", Assert.Single(result.Messages).Subject);
+        }
+
         private static Mock<Outlook.Store> StoreWith(string name, string id, Mock<Outlook.MAPIFolder> root)
         {
             var store = new Mock<Outlook.Store>();
@@ -198,6 +237,19 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal(rowsFirst, learned);
             Assert.Equal(new object[] { "id0", "subject0", null }, Assert.Single(probe));
             Assert.Equal(new object[] { "id1", "subject1", null }, square[1]);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Sort_TellsOutlookWhetherToDescend(bool newestFirst)
+        {
+            var table = new Mock<Outlook.Table>();
+            table.Setup(t => t.Columns).Returns(new Mock<Outlook.Columns>().Object);
+
+            Assert.True(new OutlookMailTable(table.Object, new[] { MailField.ReceivedTime }, newestFirst).Sorted);
+
+            table.Verify(t => t.Sort("ReceivedTime", newestFirst));
         }
 
         [Fact]

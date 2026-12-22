@@ -95,10 +95,21 @@ namespace OutlookAI.Services.Tools
             }
         }
 
-        public string ReadBody(string entryId, string storeId)
+        public string ReadText(string entryId, string storeId, MailField field)
         {
             var item = _application.Session.GetItemFromID(entryId, Store(storeId));
-            try { return (item as Outlook.MailItem)?.Body; }
+            try
+            {
+                var mail = item as Outlook.MailItem;
+                if (mail == null) return null;
+                switch (field)
+                {
+                    case MailField.BodyPreview: return mail.Body;
+                    case MailField.Subject: return mail.Subject;
+                    case MailField.To: return mail.To;
+                    default: throw new ArgumentOutOfRangeException(nameof(field));
+                }
+            }
             finally { Release(item); }
         }
 
@@ -151,7 +162,7 @@ namespace OutlookAI.Services.Tools
             try
             {
                 Level children;
-                var visited = Visit(root, null, 0, storeId, out children);
+                var visited = Visit(root, null, null, 0, storeId, out children);
                 if (children != null) levels.Push(children);
                 yield return visited;
 
@@ -177,14 +188,15 @@ namespace OutlookAI.Services.Tools
         private static MailFolder VisitNext(Level level, string storeId, out Level children)
         {
             children = null;
-            try { return Visit(level.Folders[level.Next++], level.ParentId, level.Depth, storeId, out children); }
+            try { return Visit(level.Folders[level.Next++], level.ParentId, level.ParentName, level.Depth, storeId, out children); }
             catch (Exception)
             {
                 return new MailFolder { Name = level.ParentName + " (a subfolder)", Unreadable = true };
             }
         }
 
-        private static MailFolder Visit(Outlook.MAPIFolder folder, string parentId, int depth, string storeId, out Level children)
+        private static MailFolder Visit(
+            Outlook.MAPIFolder folder, string parentId, string parentName, int depth, string storeId, out Level children)
         {
             children = null;
             try
@@ -194,11 +206,13 @@ namespace OutlookAI.Services.Tools
                     EntryId = folder.EntryID,
                     StoreId = storeId,
                     ParentEntryId = parentId,
+                    ParentName = parentName,
                     Name = folder.Name ?? "",
                     Depth = depth,
                 };
+                // Unknown counts as mail: searching it is harmless, skipping it isn't.
                 try { visited.IsMail = folder.DefaultItemType == Outlook.OlItemType.olMailItem; }
-                catch (COMException) { }
+                catch (Exception) { visited.IsMail = true; }
 
                 Outlook.Folders below = null;
                 try
@@ -352,7 +366,9 @@ namespace OutlookAI.Services.Tools
         {
             try
             {
-                _table.Sort("ReceivedTime", newestFirst ? Outlook.OlSortOrder.olDescending : Outlook.OlSortOrder.olAscending);
+                // The second argument is "descending", not an OlSortOrder:
+                // olAscending is 1 and would sort newest first.
+                _table.Sort("ReceivedTime", newestFirst);
                 return true;
             }
             catch (COMException) { return false; }

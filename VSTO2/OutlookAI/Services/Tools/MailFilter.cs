@@ -48,7 +48,8 @@ namespace OutlookAI.Services.Tools
 
             var flag = Normalize(args.FlagStatus);
             if (flag == "flagged" || args.IsFlagged == true) clauses.Add(PropFlagStatus + " = 2");
-            else if (flag == "unflagged") clauses.Add(PropFlagStatus + " <> 2");
+            // Mail that was never flagged has no flag status at all.
+            else if (flag == "unflagged") clauses.Add("(" + PropFlagStatus + " IS NULL OR " + PropFlagStatus + " <> 2)");
 
             var importance = Normalize(args.ImportanceFilter);
             if (importance == "any" && !string.IsNullOrEmpty(args.Importance)) importance = Normalize(args.Importance);

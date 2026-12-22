@@ -137,7 +137,9 @@ namespace OutlookAI.Services.Tools
                 };
             }) ?? EmptyCompose();
 
-        public IReadOnlyList<FolderResult> ListFolders() => _mail.ListFolders(CancellationToken.None);
+        public void BeginTurn() => _mail.ForgetFolders();
+
+        public FolderListResult ListFolders(CancellationToken ct = default(CancellationToken)) => _mail.ListFolders(ct);
 
         public SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => _mail.Search(args, ct);
@@ -148,8 +150,8 @@ namespace OutlookAI.Services.Tools
         public AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => _mail.Aggregate(args, ct);
 
-        public IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads)
-            => _mail.RecentThreads(recipientEmail, maxThreads, CancellationToken.None);
+        public RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, CancellationToken ct = default(CancellationToken))
+            => _mail.RecentThreads(recipientEmail, maxThreads, ct);
 
         public MessageDetail ReadMessage(string messageId, bool includeFullBody) =>
             Run(() =>

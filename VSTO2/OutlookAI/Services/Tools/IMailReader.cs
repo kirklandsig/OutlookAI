@@ -41,7 +41,8 @@ namespace OutlookAI.Services.Tools
 
         int CountItems(MailFolder folder);
 
-        string ReadBody(string entryId, string storeId);
+        /// <summary>One text in full, read from the message itself.</summary>
+        string ReadText(string entryId, string storeId, MailField field);
     }
 
     /// <summary>The messages of one folder that match a filter.</summary>

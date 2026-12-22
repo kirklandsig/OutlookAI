@@ -601,13 +601,14 @@ namespace OutlookAI.TaskPane
         private sealed class NullSurface : IOutlookSurface
         {
             public ComposeStateResult GetCurrentComposeState(bool includeFullBody) => new ComposeStateResult();
-            public IReadOnlyList<FolderResult> ListFolders() => new FolderResult[0];
+            public void BeginTurn() { }
+            public FolderListResult ListFolders(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new FolderListResult();
             public SearchResult SearchMessages(SearchMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new SearchResult();
             public MessageDetail ReadMessage(string messageId, bool includeFullBody) => null;
             public IReadOnlyList<MessageDetail> ReadMessages(string[] ids, bool includeBody, int maxItems, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new MessageDetail[0];
             public CountResult CountMessages(SearchMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new CountResult();
             public AggregationResult AggregateMessages(AggregateMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new AggregationResult();
-            public IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads) => new ThreadSummary[0];
+            public RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new RecentThreadsResult();
             public FileSavedResult ExportExcel(ExportExcelArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
             public FileSavedResult ExportPdf(ExportPdfArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
             public CreatedDraft CreateDraft(CreateDraftArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;

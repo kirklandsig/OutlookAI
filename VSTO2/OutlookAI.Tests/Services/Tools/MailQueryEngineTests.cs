@@ -151,6 +151,26 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal(new[] { "gone" }, Subjects(result));
         }
 
+        [Fact]
+        public void ClientFoldersNamedLikeSystemFolders_AreSearched()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Smith", messages: new[] { Mail("matter", 1) });
+            mailbox.Add("Drafts", "Smith", messages: new[] { Mail("lease draft", 2) });
+            mailbox.Add("Conflicts", "Smith", messages: new[] { Mail("conflict check", 3) });
+            mailbox.Add("Files", messages: new[] { Mail("filed", 4) });
+            mailbox.Add("Sync Issues", messages: new[] { Mail("sync log", 5) });
+            mailbox.Add("Server Failures", "Sync Issues", messages: new[] { Mail("sync failure", 6) });
+            var ids = new IdResolver();
+            var engine = mailbox.Engine(ids);
+
+            var everywhere = engine.Search(new SearchMessagesArgs(), None);
+            var smith = engine.Search(new SearchMessagesArgs { FolderId = ids.Shorten("folder-Smith", "store-1") }, None);
+
+            Assert.Equal(new[] { "filed", "conflict check", "lease draft", "matter" }, Subjects(everywhere));
+            Assert.Equal(new[] { "conflict check", "lease draft", "matter" }, Subjects(smith));
+        }
+
         [Theory]
         [InlineData(false)] // never handed out
         [InlineData(true)]  // handed out, since deleted
@@ -369,6 +389,20 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void NewFolder_IsFoundByTheNextQuestion()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Inbox");
+            var engine = mailbox.Engine();
+            Assert.Equal(0, engine.Count(new SearchMessagesArgs(), None).Count);
+
+            mailbox.Add("New matter", messages: new[] { Mail("moved", 1) });
+            engine.ForgetFolders();
+
+            Assert.Equal(1, engine.Count(new SearchMessagesArgs(), None).Count);
+        }
+
+        [Fact]
         public void FolderList_IsReadAfresh_ForExports_AndAfterAFolderFailed()
         {
             var mailbox = new FakeMailbox();
@@ -447,7 +481,7 @@ namespace OutlookAI.Tests.Services.Tools
                 new Message { Subject = "Lease", Received = new DateTime(2026, 5, 3), Conversation = one, Preview = "my reply" },
             });
 
-            var threads = mailbox.Engine().RecentThreads("alice@example.com", 5, None);
+            var threads = mailbox.Engine().RecentThreads("Alice", 5, None).Threads;
 
             Assert.Equal(2, threads.Count);
             Assert.Equal(1, threads[0].MessageCount);
@@ -458,6 +492,17 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void RecentThreads_AreTheNewest_EvenWhenTheStoreCannotSort()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.PrimaryNames.Add("Inbox");
+            var inbox = mailbox.Add("Inbox", messages: Enumerable.Range(0, 300).Select(i => Mail("m" + i, i)).ToArray());
+            inbox.CannotSort = true;
+
+            Assert.Equal("m299", mailbox.Engine().RecentThreads("Alice", 1, None).Threads.Single().ThreadTopic);
+        }
+
+        [Fact]
         public void ListFolders_ReturnsTheTreeWithCounts()
         {
             var ids = new IdResolver();
@@ -465,13 +510,87 @@ namespace OutlookAI.Tests.Services.Tools
             mailbox.Add("Inbox", messages: new[] { Mail("a", 1) });
             mailbox.Add("Sub", "Inbox");
 
-            var folders = mailbox.Engine(ids).ListFolders(None);
+            var folders = mailbox.Engine(ids).ListFolders(None).Folders;
 
             Assert.Equal(new[] { "Inbox", "Sub" }, folders.Select(f => f.Name));
             Assert.Equal(new[] { 1, 0 }, folders.Select(f => f.ItemCount));
             Assert.Null(folders[0].ParentId);
             Assert.Equal(folders[0].Id, folders[1].ParentId);
             Assert.Equal("folder-Inbox", ids.Resolve(folders[0].Id));
+        }
+
+        [Fact]
+        public void ListFolders_ALongList_ShowsEveryMailbox_AndIsNotPassedOffAsAll()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Clients");
+            for (var i = 0; i < 250; i++) mailbox.Add("Client" + i, "Clients");
+            mailbox.Add("Shared Inbox", store: "store-2");
+            mailbox.Add("Calendar", mail: false);
+
+            var result = mailbox.Engine().ListFolders(None);
+
+            Assert.Equal(200, result.Folders.Count);
+            Assert.Equal(252, result.Total);
+            Assert.Equal(new[] { "Clients", "Shared Inbox" }, result.Folders.Take(2).Select(f => f.Name));
+        }
+
+        [Fact]
+        public void ListFolders_ReportsAMailboxItCouldNotOpen()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Inbox");
+            mailbox.Broken.Add(new MailFolder { Name = "Shared", Unreadable = true });
+
+            Assert.Equal(new[] { "Shared" }, mailbox.Engine().ListFolders(None).Coverage.UnreadableFolders);
+        }
+
+        // ---------- recipients ----------
+
+        [Fact]
+        public void RecipientGivenAsAnAddress_IsNeverCalledComplete()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.PrimaryNames.Add("Inbox");
+            mailbox.Add("Inbox");
+            var engine = mailbox.Engine();
+
+            foreach (var to in new[] { "bob@example.com", "Bob" })
+            {
+                var complete = to == "Bob";
+                Assert.Equal(complete, engine.Search(new SearchMessagesArgs { To = to }, None).Coverage.Complete);
+                Assert.Equal(complete, engine.Count(new SearchMessagesArgs { To = to }, None).Coverage.Complete);
+                Assert.Equal(complete, engine.RecentThreads(to, 5, None).Coverage.Complete);
+            }
+            Assert.Equal(1, mailbox.Walks);
+        }
+
+        [Fact]
+        public void LongRecipientListsAndSubjects_AreReadInFull()
+        {
+            var full = string.Join("; ", Enumerable.Range(0, 40).Select(i => "Person " + i));
+            var mailbox = new FakeMailbox();
+            var inbox = mailbox.Add("Inbox", messages: new[] { Mail("short", 1), Mail(new string('s', 255), 2) });
+            inbox.Messages[1].To = full.Substring(0, 255);
+            mailbox.FullTexts[MailField.To] = full;
+            mailbox.FullTexts[MailField.Subject] = new string('s', 300);
+
+            var messages = mailbox.Engine().Search(new SearchMessagesArgs { IncludeSnippets = false }, None).Messages;
+
+            Assert.Equal(40, messages[0].To.Count);
+            Assert.Equal(300, messages[0].Subject.Length);
+            Assert.Equal(2, mailbox.BodiesOpened);
+        }
+
+        [Fact]
+        public void LongRecipientList_ThatCannotBeReadInFull_ShowsItIsCut()
+        {
+            var mailbox = new FakeMailbox();
+            mailbox.Add("Inbox", messages: new[] { new Message { Subject = "a", To = new string('x', 255) } });
+
+            var message = Assert.Single(mailbox.Engine().Search(new SearchMessagesArgs(), None).Messages);
+
+            Assert.EndsWith("x...", Assert.Single(message.To));
         }
 
         // ---------- stop ----------

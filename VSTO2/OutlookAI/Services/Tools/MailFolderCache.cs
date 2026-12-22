@@ -5,9 +5,10 @@ using System.Threading;
 namespace OutlookAI.Services.Tools
 {
     /// <summary>
-    /// Remembers the folder tree for a few minutes. Walking every mailbox
-    /// takes seconds on profiles with many stores, and one question often
-    /// needs several searches. Shared by all panes of the Outlook process.
+    /// Remembers the folder tree while one question is answered. Walking every
+    /// mailbox takes seconds on profiles with many stores, and one question
+    /// often needs several searches; the next question walks again, so folders
+    /// made in between are found. Shared by all panes of the Outlook process.
     /// </summary>
     public sealed class MailFolderCache
     {

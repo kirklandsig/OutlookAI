@@ -194,6 +194,7 @@ namespace OutlookAI.Tests.Services
         {
             private readonly CancellationTokenSource _stop;
             public StoppedDuringSearch(CancellationTokenSource stop) { _stop = stop; }
+            public void BeginTurn() { }
 
             public Task<string> DispatchAsync(string toolName, string argsJson, CancellationToken ct)
             {

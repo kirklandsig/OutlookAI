@@ -370,7 +370,7 @@ function Move-OutlookAIItem {
 function Restore-OutlookAIVersion {
     param([string]$Path, [string]$New, [string]$Old)
     if (-not (Test-Path -LiteralPath $Old)) { return }
-    New-Item -ItemType Directory -Path $New -Force | Out-Null
+    New-Item -ItemType Directory -Path $Path, $New -Force | Out-Null
     # OutlookAI.vsto last: while it is missing, the restore is unfinished.
     Get-ChildItem -LiteralPath $Old -Force | Sort-Object { $_.Name -eq "OutlookAI.vsto" } | ForEach-Object {
         $current = Join-Path $Path $_.Name
@@ -431,11 +431,17 @@ Write-Host ""
 # Before Outlook is stopped or anything is removed, so a damaged download or
 # a full disk leaves the current version installed and working.
 Write-Host "Checking the new version..." -ForegroundColor Yellow
-try {
-    if (-not (Test-Path -LiteralPath (Join-Path $InstallPath "OutlookAI.vsto"))) {
-        # An earlier run was interrupted between steps 2 and 3.
+if (-not (Test-Path -LiteralPath (Join-Path $InstallPath "OutlookAI.vsto"))) {
+    # An earlier run was interrupted between steps 2 and 3.
+    try {
         Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    } catch {
+        Write-Host "ERROR: An earlier install was interrupted, and the version it set aside in $OldVersionPath can't be put back yet: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "Close Outlook for every user, then run the installer again." -ForegroundColor Red
+        exit 1
     }
+}
+try {
     Copy-OutlookAIPayload -From $SourcePath -To $NewVersionPath
 } catch {
     Write-Host "ERROR: This release can't be installed: $($_.Exception.Message)" -ForegroundColor Red
@@ -585,10 +591,17 @@ try {
     [void](Assert-OutlookAIPayload $InstallPath)
 } catch {
     $problem = $_.Exception.Message
-    Get-ChildItem -LiteralPath $InstallPath -Force |
-        Where-Object { $_.Name -ne "config.xml" } |
-        Move-OutlookAIItem -To $NewVersionPath
-    Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    # OutlookAI.vsto leaves first here too: without it the next run knows the
+    # previous version still has to come back.
+    try {
+        Get-ChildItem -LiteralPath $InstallPath -Force |
+            Where-Object { $_.Name -ne "config.xml" } |
+            Sort-Object { $_.Name -ne "OutlookAI.vsto" } |
+            Move-OutlookAIItem -To $NewVersionPath
+        Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    } catch {
+        throw "The new version could not be put in place ($problem), and the previous one can't come back yet ($($_.Exception.Message)). Close Outlook for every user, then run the installer again: it puts the previous version back first."
+    }
     throw "The new version could not be put in place, so the previous one is back. Run the installer again. ($problem)"
 }
 Write-Host "  Done." -ForegroundColor Green
