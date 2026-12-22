@@ -37,7 +37,7 @@ namespace OutlookAI.Tests.Services.Tools
         private sealed class Surface : MinimalSurface
         {
             public Action<string, bool> OnMark { get; set; }
-            public override void MarkAsRead(string messageId, bool read) => OnMark(messageId, read);
+            public override void MarkAsRead(string messageId, bool read, CancellationToken ct = default(CancellationToken)) => OnMark(messageId, read);
         }
     }
 }

@@ -37,7 +37,7 @@ namespace OutlookAI.Tests.Services.Tools
         private sealed class Surface : MinimalSurface
         {
             public Action<string, string> OnFlag { get; set; }
-            public override void FlagMessage(string messageId, string flag) => OnFlag(messageId, flag);
+            public override void FlagMessage(string messageId, string flag, CancellationToken ct = default(CancellationToken)) => OnFlag(messageId, flag);
         }
     }
 }

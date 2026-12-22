@@ -36,6 +36,7 @@ namespace OutlookAI.Services.Tools
                             new JProperty("has_attachments", m.HasAttachments))))),
                     new JProperty("total_matches", result.TotalMatches),
                     new JProperty("truncated", result.Truncated));
+                result.Coverage.WriteTo(json);
                 return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch (OperationCanceledException)

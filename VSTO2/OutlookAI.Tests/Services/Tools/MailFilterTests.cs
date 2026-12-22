@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using OutlookAI.Services.Tools;
 using Xunit;
 
@@ -10,17 +11,68 @@ namespace OutlookAI.Tests.Services.Tools
     /// the model's structured request and Outlook's MAPI restrict API. If
     /// these clauses regress, search returns wrong results silently.
     /// </summary>
-    public class BuildRestrictFilterTests
+    public class MailFilterTests
     {
         [Fact]
-        public void EmptyArgs_ReturnsNullFilter()
+        public void EmptyArgs_FilterOnlyForMail()
         {
-            var filter = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs());
-            Assert.Null(filter);
+            // Without this clause Outlook's row counts include meeting
+            // requests and delivery reports.
+            var filter = MailFilter.Build(new SearchMessagesArgs());
+            Assert.Equal(MailOnly, filter);
+        }
+
+        private const string MailOnly =
+            "@SQL=\"http://schemas.microsoft.com/mapi/proptag/0x001A001F\" LIKE 'IPM.Note%'";
+
+        [Fact]
+        public void DateTo_IsExclusive_DateFromInclusive()
+        {
+            var midnight = new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero);
+            var january = MailFilter.Build(new SearchMessagesArgs { DateTo = midnight });
+            var february = MailFilter.Build(new SearchMessagesArgs { DateFrom = midnight });
+            Assert.EndsWith("\"urn:schemas:httpmail:datereceived\" < '2/1/2026 12:00:00 AM'", january);
+            Assert.EndsWith("\"urn:schemas:httpmail:datereceived\" >= '2/1/2026 12:00:00 AM'", february);
         }
 
         [Fact]
-        public void BuildRestrictFilter_PropertyNamesAreQuoted_ForGetTableCompatibility()
+        public void Dates_AreConvertedToUtc()
+        {
+            var f = MailFilter.Build(new SearchMessagesArgs
+            {
+                DateFrom = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.FromHours(-4)),
+            });
+            Assert.Contains("'5/1/2026 4:00:00 AM'", f);
+        }
+
+        [Fact]
+        public void BodyTests_ComeLast()
+        {
+            var f = MailFilter.Build(new SearchMessagesArgs
+            {
+                Query = "lease",
+                BodyContains = "rent",
+                From = "alice",
+                ReadStatus = "unread",
+                DateFrom = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero),
+            });
+            var order = new[] { "0x001A001F", "datereceived", "httpmail:read", "fromemail", "'%lease%'", "'%rent%'" }
+                .Select(part => f.IndexOf(part, StringComparison.Ordinal)).ToArray();
+            Assert.DoesNotContain(-1, order);
+            Assert.Equal(order.OrderBy(i => i), order);
+        }
+
+        [Fact]
+        public void Aggregate_UsesTheSameClausesAsSearch()
+        {
+            var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
+            Assert.Equal(
+                MailFilter.Build(new SearchMessagesArgs { From = "a", SubjectContains = "b", BodyContains = "c", DateFrom = from, DateTo = from.AddDays(1) }),
+                MailFilter.Build(new AggregateMessagesArgs { From = "a", SubjectContains = "b", BodyContains = "c", DateFrom = from, DateTo = from.AddDays(1) }));
+        }
+
+        [Fact]
+        public void PropertyNamesAreQuoted_ForGetTableCompatibility()
         {
             // folder.GetTable() requires DASL property names to be wrapped
             // in double quotes; Items.Restrict() is forgiving and accepts
@@ -33,7 +85,7 @@ namespace OutlookAI.Tests.Services.Tools
             // search found 75 matching emails, every one of our DASL
             // searches returned 0. Quoted property names work for BOTH
             // Restrict and GetTable, so the fix is universal.
-            var f = LiveOutlookSurface.BuildRestrictFilter(
+            var f = MailFilter.Build(
                 new SearchMessagesArgs { SubjectContains = "IT Creations" });
             Assert.Contains("\"urn:schemas:httpmail:subject\"", f);
             Assert.Contains("LIKE '%IT Creations%'", f);
@@ -42,7 +94,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void QueryOnly_BuildsSubjectOrBodyLike()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { Query = "Q4" });
+            var f = MailFilter.Build(new SearchMessagesArgs { Query = "Q4" });
             Assert.StartsWith("@SQL=", f);
             Assert.Contains("\"urn:schemas:httpmail:subject\" LIKE '%Q4%'", f);
             Assert.Contains("\"urn:schemas:httpmail:textdescription\" LIKE '%Q4%'", f);
@@ -72,7 +124,7 @@ namespace OutlookAI.Tests.Services.Tools
             // for 10+ minutes on a real mailbox and tripped "trouble
             // connecting to server". The 'from' URN above already exposes
             // the resolved SMTP segment.
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { From = "jane" });
+            var f = MailFilter.Build(new SearchMessagesArgs { From = "jane" });
             Assert.Contains("\"urn:schemas:httpmail:from\" LIKE '%jane%'", f);
             Assert.Contains("\"urn:schemas:httpmail:fromemail\" LIKE '%jane%'", f);
             Assert.Contains("\"http://schemas.microsoft.com/mapi/proptag/0x5D01001F\" LIKE '%jane%'", f);
@@ -85,7 +137,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void To_MatchesDisplayToAndEscapesSingleQuotes()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { To = "Susan O'Neil" });
+            var f = MailFilter.Build(new SearchMessagesArgs { To = "Susan O'Neil" });
 
             Assert.Contains("\"urn:schemas:httpmail:displayto\" LIKE '%Susan O''Neil%'", f);
         }
@@ -93,7 +145,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void SubjectContains_AddsSubjectLikeClause()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { SubjectContains = "plan" });
+            var f = MailFilter.Build(new SearchMessagesArgs { SubjectContains = "plan" });
             Assert.Contains("\"urn:schemas:httpmail:subject\" LIKE '%plan%'", f);
             Assert.DoesNotContain("textdescription", f);
         }
@@ -101,7 +153,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void BodyContains_AddsBodyLikeClause()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { BodyContains = "draft" });
+            var f = MailFilter.Build(new SearchMessagesArgs { BodyContains = "draft" });
             Assert.Contains("\"urn:schemas:httpmail:textdescription\" LIKE '%draft%'", f);
             Assert.DoesNotContain("subject\" LIKE", f);
         }
@@ -109,21 +161,21 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void HasAttachment_TrueMapsToAttachmentClause()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { HasAttachment = true });
+            var f = MailFilter.Build(new SearchMessagesArgs { HasAttachment = true });
             Assert.Contains("\"urn:schemas:httpmail:hasattachment\" = 1", f);
         }
 
         [Fact]
         public void IsUnread_TrueMapsToUnreadClause()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { IsUnread = true });
+            var f = MailFilter.Build(new SearchMessagesArgs { IsUnread = true });
             Assert.Contains("\"urn:schemas:httpmail:read\" = 0", f);
         }
 
         [Fact]
         public void IsFlagged_TrueUsesFlagStatusProperty()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { IsFlagged = true });
+            var f = MailFilter.Build(new SearchMessagesArgs { IsFlagged = true });
             Assert.Contains("0x10900003", f);
             Assert.Contains("= 2", f);
         }
@@ -134,7 +186,7 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("high",   "= 2")]
         public void Importance_MapsToMapiPropertyValues(string ui, string expected)
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { Importance = ui });
+            var f = MailFilter.Build(new SearchMessagesArgs { Importance = ui });
             Assert.Contains("0x00170003", f);
             Assert.Contains(expected, f);
         }
@@ -142,14 +194,14 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void Importance_UnknownValue_IsIgnored()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { Importance = "Extreme" });
-            Assert.Null(f);
+            var f = MailFilter.Build(new SearchMessagesArgs { Importance = "Extreme" });
+            Assert.Equal(MailOnly, f);
         }
 
         [Fact]
         public void Compound_AllFieldsAndedTogether()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 Query = "Q4",
                 From = "jane",
@@ -163,13 +215,13 @@ namespace OutlookAI.Tests.Services.Tools
             // 7 clauses (query, from, to, unread, attachment, importance, datefrom)
             // joined by AND -> 6 separators.
             var ands = System.Text.RegularExpressions.Regex.Matches(f, " AND ").Count;
-            Assert.Equal(6, ands);
+            Assert.Equal(7, ands);
         }
 
         [Fact]
         public void DateFrom_UsesGetTableCompatibleDateLiteral()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 DateFrom = new DateTimeOffset(2026, 5, 10, 14, 30, 0, TimeSpan.Zero),
             });
@@ -180,7 +232,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void DateTo_UsesGetTableCompatibleDateLiteral()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 DateTo = new DateTimeOffset(2026, 5, 18, 23, 59, 59, TimeSpan.Zero),
             });
@@ -191,7 +243,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void DateRange_BothBoundsPresent_UsesGetTableCompatibleDateLiterals()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 From = "itcreations",
                 DateFrom = new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero),
@@ -204,7 +256,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void EscapesSingleQuotes()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { Query = "Jane's Q4" });
+            var f = MailFilter.Build(new SearchMessagesArgs { Query = "Jane's Q4" });
             // Single quote inside DASL string is escaped by doubling.
             Assert.Contains("'%Jane''s Q4%'", f);
         }
@@ -215,9 +267,9 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("without", "\"urn:schemas:httpmail:hasattachment\" = 0")]
         public void AttachmentFilter_MapsTriState(string value, string expected)
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { AttachmentFilter = value });
+            var f = MailFilter.Build(new SearchMessagesArgs { AttachmentFilter = value });
             if (expected == null)
-                Assert.Null(f);
+                Assert.Equal(MailOnly, f);
             else
                 Assert.Contains(expected, f);
         }
@@ -228,9 +280,9 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("read", "\"urn:schemas:httpmail:read\" = 1")]
         public void ReadStatus_MapsTriState(string value, string expected)
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { ReadStatus = value });
+            var f = MailFilter.Build(new SearchMessagesArgs { ReadStatus = value });
             if (expected == null)
-                Assert.Null(f);
+                Assert.Equal(MailOnly, f);
             else
                 Assert.Contains(expected, f);
         }
@@ -241,9 +293,9 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("unflagged", "<> 2")]
         public void FlagStatus_MapsTriState(string value, string expected)
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { FlagStatus = value });
+            var f = MailFilter.Build(new SearchMessagesArgs { FlagStatus = value });
             if (expected == null)
-                Assert.Null(f);
+                Assert.Equal(MailOnly, f);
             else
             {
                 Assert.Contains("0x10900003", f);
@@ -258,9 +310,9 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("high", "= 2")]
         public void ImportanceFilter_MapsTriState(string value, string expected)
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs { ImportanceFilter = value });
+            var f = MailFilter.Build(new SearchMessagesArgs { ImportanceFilter = value });
             if (expected == null)
-                Assert.Null(f);
+                Assert.Equal(MailOnly, f);
             else
             {
                 Assert.Contains("0x00170003", f);
@@ -271,7 +323,7 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void OldDefaultFalseFields_DoNotCreateClauses()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 HasAttachment = null,
                 IsUnread = null,
@@ -282,13 +334,13 @@ namespace OutlookAI.Tests.Services.Tools
                 FlagStatus = "any",
                 ImportanceFilter = "any",
             });
-            Assert.Null(f);
+            Assert.Equal(MailOnly, f);
         }
 
         [Fact]
         public void FirstEmailEverArgs_DoNotContainDefaultFilterClauses()
         {
-            var f = LiveOutlookSurface.BuildRestrictFilter(new SearchMessagesArgs
+            var f = MailFilter.Build(new SearchMessagesArgs
             {
                 Scope = "all_mail",
                 SortOrder = "oldest",
@@ -299,7 +351,7 @@ namespace OutlookAI.Tests.Services.Tools
                 ImportanceFilter = "any",
             });
 
-            Assert.Null(f);
+            Assert.Equal(MailOnly, f);
         }
     }
 }

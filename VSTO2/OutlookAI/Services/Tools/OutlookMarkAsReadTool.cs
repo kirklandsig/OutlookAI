@@ -22,7 +22,7 @@ namespace OutlookAI.Services.Tools
                 return Task.FromResult(BuildError("invalid_arguments",
                     "message_id and read (boolean) are required"));
             }
-            surface.MarkAsRead(id, (bool)readToken);
+            surface.MarkAsRead(id, (bool)readToken, ct);
             return Task.FromResult("{\"ok\":true}");
         }
 

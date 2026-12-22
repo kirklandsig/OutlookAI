@@ -15,7 +15,7 @@ namespace OutlookAI.Tests.Services.Tools
             AggregateMessagesArgs observed = null;
             var surface = new Surface
             {
-                OnAggregate = (args, ct) => { observed = args; return new AggregationBucket[0]; }
+                OnAggregate = (args, ct) => { observed = args; return new AggregationResult(); }
             };
             var tool = new OutlookAggregateMessagesTool();
             var argsJson = "{"
@@ -41,10 +41,14 @@ namespace OutlookAI.Tests.Services.Tools
         {
             var surface = new Surface
             {
-                OnAggregate = (args, ct) => new[]
+                OnAggregate = (args, ct) => new AggregationResult
                 {
-                    new AggregationBucket { Label = "Jane Doe", Count = 47 },
-                    new AggregationBucket { Label = "Bob Smith", Count = 31 },
+                    Buckets = new[]
+                    {
+                        new AggregationBucket { Label = "Jane Doe", Count = 47 },
+                        new AggregationBucket { Label = "Bob Smith", Count = 31 },
+                    },
+                    Total = 90,
                 }
             };
             var tool = new OutlookAggregateMessagesTool();
@@ -57,13 +61,13 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Contains("\"count\":47", json);
             Assert.Contains("\"label\":\"Bob Smith\"", json);
             Assert.Contains("\"count\":31", json);
-            Assert.Contains("\"total\":78", json);
+            Assert.Contains("\"total\":90", json);
         }
 
         [Fact]
         public async Task Execute_EmptyResult_ReturnsZeroTotal()
         {
-            var surface = new Surface { OnAggregate = (args, ct) => new AggregationBucket[0] };
+            var surface = new Surface { OnAggregate = (args, ct) => new AggregationResult() };
             var tool = new OutlookAggregateMessagesTool();
             var json = await tool.ExecuteAsync("{}", surface, CancellationToken.None);
             Assert.Contains("\"buckets\":[]", json);
@@ -76,7 +80,7 @@ namespace OutlookAI.Tests.Services.Tools
             CancellationToken observed = default(CancellationToken);
             var surface = new Surface
             {
-                OnAggregate = (args, ct) => { observed = ct; return new AggregationBucket[0]; }
+                OnAggregate = (args, ct) => { observed = ct; return new AggregationResult(); }
             };
             var tool = new OutlookAggregateMessagesTool();
             using (var cts = new CancellationTokenSource())
@@ -109,7 +113,7 @@ namespace OutlookAI.Tests.Services.Tools
             int observed = -1;
             var surface = new Surface
             {
-                OnAggregate = (args, ct) => { observed = args.TopN; return new AggregationBucket[0]; }
+                OnAggregate = (args, ct) => { observed = args.TopN; return new AggregationResult(); }
             };
             var tool = new OutlookAggregateMessagesTool();
             await tool.ExecuteAsync("{}", surface, CancellationToken.None);
@@ -118,8 +122,8 @@ namespace OutlookAI.Tests.Services.Tools
 
         private sealed class Surface : MinimalSurface
         {
-            public Func<AggregateMessagesArgs, CancellationToken, IReadOnlyList<AggregationBucket>> OnAggregate { get; set; }
-            public override IReadOnlyList<AggregationBucket> AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
+            public Func<AggregateMessagesArgs, CancellationToken, AggregationResult> OnAggregate { get; set; }
+            public override AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
                 => OnAggregate(args, ct);
         }
     }

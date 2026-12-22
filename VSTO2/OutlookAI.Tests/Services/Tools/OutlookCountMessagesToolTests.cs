@@ -119,11 +119,11 @@ namespace OutlookAI.Tests.Services.Tools
             public Func<SearchMessagesArgs, int> OnCount { get; set; }
             public Func<SearchMessagesArgs, CancellationToken, int> OnCountWithCt { get; set; }
             public CancellationToken LastCt { get; private set; }
-            public override int CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
+            public override CountResult CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             {
                 LastCt = ct;
-                if (OnCountWithCt != null) return OnCountWithCt(args, ct);
-                return OnCount(args);
+                if (OnCountWithCt != null) return new CountResult { Count = OnCountWithCt(args, ct) };
+                return new CountResult { Count = OnCount(args) };
             }
         }
     }

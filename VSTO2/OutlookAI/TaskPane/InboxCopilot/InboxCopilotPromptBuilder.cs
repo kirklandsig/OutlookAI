@@ -55,8 +55,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
             sb.AppendLine("Tips for searching:");
             sb.AppendLine("- Always translate the user's words into the structured fields of");
             sb.AppendLine("  outlook_search_messages / outlook_count_messages. Do NOT pass an");
-            sb.AppendLine("  empty argument object - that returns the newest 25 messages in the");
-            sb.AppendLine("  folder, which is almost never what the user wanted.");
+            sb.AppendLine("  empty argument object - that returns the newest 25 messages of all");
+            sb.AppendLine("  mail, which is almost never what the user wanted.");
             sb.AppendLine("- Sender names go in 'from', not 'query'.");
             sb.AppendLine("- Dates go in 'date_from' / 'date_to' as ISO-8601 UTC. 'Before 2020'");
             sb.AppendLine("  is date_to=2020-01-01T00:00:00Z. 'Last week' is date_from = today");
@@ -67,8 +67,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
             sb.AppendLine("  outlook_search_messages with scope=all_mail, sort_order=oldest,");
             sb.AppendLine("  max_results=1, and no filters unless the user named one.");
             sb.AppendLine("- For broad words like 'ever', 'any email', 'anywhere', 'everything',");
-            sb.AppendLine("  or 'all mail', use scope=all_mail. Otherwise use scope=auto so the");
-            sb.AppendLine("  tool searches the current folder first and broadens only if needed.");
+            sb.AppendLine("  or 'all mail', use scope=all_mail. When the user means the folder");
+            sb.AppendLine("  they are looking at, use scope=current_folder.");
             sb.AppendLine("- Use read_status, attachment_filter, flag_status, and");
             sb.AppendLine("  importance_filter. Do not use has_attachment:false,");
             sb.AppendLine("  is_unread:false, is_flagged:false, or importance=normal as defaults.");

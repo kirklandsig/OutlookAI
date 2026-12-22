@@ -15,31 +15,57 @@ namespace OutlookAI.Services
     /// </summary>
     public sealed class IdResolver
     {
-        private readonly ConcurrentDictionary<string, string> _shortToEntry =
-            new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, MailItemId> _shortToEntry =
+            new ConcurrentDictionary<string, MailItemId>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, string> _entryToShort =
             new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
 
-        public string Shorten(string entryId)
+        /// <param name="storeId">
+        /// The mailbox the item lives in. Outlook needs it to reopen anything
+        /// outside the default mailbox.
+        /// </param>
+        public string Shorten(string entryId, string storeId = null)
         {
             if (string.IsNullOrEmpty(entryId)) throw new ArgumentException(nameof(entryId));
-            return _entryToShort.GetOrAdd(entryId, eid =>
-            {
-                using (var sha = SHA256.Create())
-                {
-                    var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(eid));
-                    var b64 = Convert.ToBase64String(hash, 0, 9)
-                                     .Replace('+', '-').Replace('/', '_');
-                    _shortToEntry[b64] = eid;
-                    return b64;
-                }
-            });
+            var shortId = _entryToShort.GetOrAdd(entryId, Hash);
+            _shortToEntry.AddOrUpdate(shortId,
+                new MailItemId(entryId, storeId),
+                (_, known) => known.StoreId == null && storeId != null ? new MailItemId(entryId, storeId) : known);
+            return shortId;
         }
 
         public string Resolve(string shortId)
         {
-            if (_shortToEntry.TryGetValue(shortId, out var entry)) return entry;
+            MailItemId id;
+            if (TryResolve(shortId, out id)) return id.EntryId;
             throw new KeyNotFoundException("Unknown OutlookAI message id: " + shortId);
         }
+
+        internal bool TryResolve(string shortId, out MailItemId id)
+        {
+            id = default(MailItemId);
+            return shortId != null && _shortToEntry.TryGetValue(shortId, out id);
+        }
+
+        private static string Hash(string entryId)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(entryId));
+                return Convert.ToBase64String(hash, 0, 9).Replace('+', '-').Replace('/', '_');
+            }
+        }
+    }
+
+    internal struct MailItemId
+    {
+        public MailItemId(string entryId, string storeId)
+        {
+            EntryId = entryId;
+            StoreId = storeId;
+        }
+
+        public string EntryId { get; }
+        public string StoreId { get; }
     }
 }

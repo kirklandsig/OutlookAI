@@ -391,9 +391,15 @@ PDF export fails with HRESULT 0x8007139F:
     persist, delete that folder and retry.
 
 Search takes very long on large mailboxes:
-  - The current build caps interactive broad all-mail scans at 200
-    folders and early-stops once enough candidates have been collected.
-    See VSTO2\OutlookAI\Services\Tools\SearchFallbackBudget.cs.
+  - A search covers every mail folder of every mailbox in the profile and
+    stops after 60 seconds, saying which part it did not reach. Counts,
+    statistics and Excel exports have no limit; Stop ends them.
+  - A sender, a date range or a folder makes a search much faster. A search
+    on body text alone has to read every message.
+  - Each scan writes one line of timings (no search terms or subjects) to
+    C:\Users\<user>\AppData\Local\OutlookAI\trace.log, marked
+    "(MailQuery)". The file starts over whenever Outlook starts. Send those
+    lines when reporting a slow search.
 
 
 UNINSTALL

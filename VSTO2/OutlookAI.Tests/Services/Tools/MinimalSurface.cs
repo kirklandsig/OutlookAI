@@ -22,9 +22,9 @@ namespace OutlookAI.Tests.Services.Tools
             => throw new System.NotImplementedException();
         public virtual IReadOnlyList<MessageDetail> ReadMessages(string[] ids, bool includeBody, int maxItems, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual int CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
+        public virtual CountResult CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual IReadOnlyList<AggregationBucket> AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
+        public virtual AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
         public virtual IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads)
             => throw new System.NotImplementedException();
@@ -32,13 +32,13 @@ namespace OutlookAI.Tests.Services.Tools
             => throw new System.NotImplementedException();
         public virtual FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual CreatedDraft CreateDraft(CreateDraftArgs args)
+        public virtual CreatedDraft CreateDraft(CreateDraftArgs args, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual void MarkAsRead(string messageId, bool read)
+        public virtual void MarkAsRead(string messageId, bool read, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual void FlagMessage(string messageId, string flag)
+        public virtual void FlagMessage(string messageId, string flag, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
-        public virtual void SetCategory(string messageId, string category)
+        public virtual void SetCategory(string messageId, string category, CancellationToken ct = default(CancellationToken))
             => throw new System.NotImplementedException();
         public virtual CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems)
             => throw new System.NotImplementedException();

@@ -32,6 +32,20 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
+        public void Shorten_RemembersTheMailbox_EvenIfLearnedLater()
+        {
+            var r = new IdResolver();
+            var shortId = r.Shorten("AAAA");
+            Assert.Equal(shortId, r.Shorten("AAAA", "shared-mailbox"));
+            r.Shorten("AAAA");
+
+            MailItemId id;
+            Assert.True(r.TryResolve(shortId, out id));
+            Assert.Equal("AAAA", id.EntryId);
+            Assert.Equal("shared-mailbox", id.StoreId);
+        }
+
+        [Fact]
         public void Resolve_ThrowsOnUnknownShortId()
         {
             var r = new IdResolver();

@@ -32,7 +32,7 @@ namespace OutlookAI.Services.Tools
                 To = ToStringList(args["to"]),
                 Cc = ToStringList(args["cc"]),
                 InReplyToMessageId = (string)args["in_reply_to_message_id"],
-            });
+            }, ct);
 
             var json = new JObject(
                 new JProperty("draft_id", created.DraftId ?? ""),

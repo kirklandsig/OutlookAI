@@ -39,7 +39,8 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
   - `Services/CodexChatService.cs` (Responses API streaming, multi-round tool
     dispatch), `Services/CodexAuthService.cs` (OAuth, token refresh),
     `Services/OutlookToolHost.cs` + `Services/Tools/` (the 16 model-callable
-    tools over Outlook COM), `Services/Export/` (ClosedXML Excel, WebView2
+    tools over Outlook COM; mailbox-wide scans go through
+    `MailQueryEngine.cs` over `IMailReader`), `Services/Export/` (ClosedXML Excel, WebView2
     PDF), `Services/Models/` (model catalog, Update Models),
     `Services/Updates/` (in-app updater), `Services/QuickTools/` +
     `QuickTools/` (Clean up images → PDF: image collection, AI page plans,
@@ -92,7 +93,14 @@ $vstest  = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Co
   `Ribbon.cs` and control ids must be unique, or Office drops the add-in's
   whole ribbon (`RibbonTests`). Built-in icons are `imageMso` names.
 - Outlook COM access goes through `OutlookThreadMarshaller` onto the UI
-  thread.
+  thread. Mailbox-wide work belongs in `MailQueryEngine`: small steps run in
+  40 ms slices, folders that fail go into `MailScanCoverage`, and results
+  carry it so a partial scan is never reported as complete. Reopen messages
+  and folders with their StoreID (`IdResolver.TryResolve`).
+- `OutlookAI.dll.config` has no redirects for packages other than the ones
+  MSBuild generates, while the test host generates its own. A package bump
+  that changes an assembly version can pass every test and still fail in
+  Outlook (System.IO.Packaging 6.0.1 breaks ClosedXML).
 - WinForms buttons need explicit `ForeColor`/`BackColor` and
   `UseVisualStyleBackColor = false`; Windows Server 2025 renders them blank
   otherwise.

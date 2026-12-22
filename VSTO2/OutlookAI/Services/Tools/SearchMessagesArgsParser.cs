@@ -8,7 +8,7 @@ namespace OutlookAI.Services.Tools
     {
         public static SearchMessagesArgs ParseSearch(string argsJson)
         {
-            var args = JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+            var args = ToolArgsJson.Parse(argsJson);
             var maxResults = args["max_results"]?.Value<int>() ?? 25;
             if (maxResults < 1) maxResults = 1;
             if (maxResults > 100) maxResults = 100;
@@ -17,7 +17,7 @@ namespace OutlookAI.Services.Tools
 
         public static SearchMessagesArgs ParseCount(string argsJson)
         {
-            var args = JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+            var args = ToolArgsJson.Parse(argsJson);
             return Parse(args, int.MaxValue);
         }
 

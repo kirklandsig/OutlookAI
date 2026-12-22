@@ -17,15 +17,17 @@ namespace OutlookAI.Tests.Services.Tools
             public List<MessageSummary> Hits { get; set; } = new List<MessageSummary>();
             public ExportExcelArgs CapturedExcel { get; set; }
             public int? CapturedMaxResults { get; set; }
-
-            public override int CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
-                => Count;
+            public SearchMessagesArgs CapturedFilter { get; set; }
+            public int Searches { get; set; }
+            public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
 
             public override SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             {
                 CapturedMaxResults = args.MaxResults;
+                CapturedFilter = args;
+                Searches++;
                 var page = Hits.Take(args.MaxResults).ToList();
-                return new SearchResult { Messages = page, TotalMatches = Count, Truncated = Count > page.Count };
+                return new SearchResult { Messages = page, TotalMatches = Count, Truncated = Count > page.Count, Coverage = Coverage };
             }
 
             public override FileSavedResult ExportExcel(ExportExcelArgs args, CancellationToken ct = default(CancellationToken))
@@ -232,6 +234,50 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal("Folder", surface.CapturedExcel.Columns[1].Name);
             // Column order: subject, folder
             Assert.Equal("Clients/Acme", (string)surface.CapturedExcel.Rows[0][1]);
+        }
+
+        [Theory]
+        [InlineData("[\"subject\"]", false)]
+        [InlineData("[\"subject\",\"snippet\"]", true)]
+        public void Execute_ScansOnce_WithoutTimeLimit_ReadingSnippetsOnlyForTheirColumn(string columns, bool snippets)
+        {
+            var surface = new FakeSurface { Count = 3, Hits = Make(3) };
+
+            new OutlookExportSearchResultsTool().ExecuteAsync(
+                "{\"from\":\"x\",\"columns\":" + columns + "}",
+                surface, CancellationToken.None).GetAwaiter().GetResult();
+
+            Assert.Equal(1, surface.Searches);
+            Assert.True(surface.CapturedFilter.Exhaustive);
+            Assert.Equal(snippets, surface.CapturedFilter.IncludeSnippets);
+        }
+
+        [Fact]
+        public void Execute_PartOfTheMailboxUnreadable_ExportsButSaysIncomplete()
+        {
+            var surface = new FakeSurface { Count = 3, Hits = Make(3) };
+            surface.Coverage.AddUnreadable("Shared mailbox");
+
+            var obj = JObject.Parse(new OutlookExportSearchResultsTool().ExecuteAsync(
+                "{\"from\":\"x\"}", surface, CancellationToken.None).GetAwaiter().GetResult());
+
+            Assert.Equal("file_saved", (string)obj["result_type"]);
+            Assert.True((bool)obj["truncated"]);
+            Assert.False((bool)obj["complete"]);
+            Assert.Contains("Shared mailbox", (string)obj["incomplete_reason"]);
+        }
+
+        [Fact]
+        public void Execute_NothingFoundButPartUnreadable_IsAnErrorNotNoMatches()
+        {
+            var surface = new FakeSurface { Count = 0 };
+            surface.Coverage.AddUnreadable("Shared mailbox");
+
+            var obj = JObject.Parse(new OutlookExportSearchResultsTool().ExecuteAsync(
+                "{\"from\":\"x\"}", surface, CancellationToken.None).GetAwaiter().GetResult());
+
+            Assert.Equal("search_incomplete", (string)obj["error"]["code"]);
+            Assert.Null(surface.CapturedExcel);
         }
 
         [Fact]

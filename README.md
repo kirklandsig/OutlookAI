@@ -73,7 +73,8 @@ Three model-callable export tools:
 - `outlook_export_search_results` exports the complete list of messages
   matching a search to Excel, not just the first page of results: it counts
   the true total, collects up to a server-set ceiling (2,000 rows by default,
-  10,000 at most), and reports how many it exported out of how many matched.
+  10,000 at most), and reports how many it exported out of how many matched,
+  and which folders it could not read.
 
 All three save to `~\Documents\OutlookAI\Reports\` (or
 `%LOCALAPPDATA%\OutlookAI\Reports\` when Documents is redirected to a network
@@ -285,8 +286,11 @@ Key components:
 - `Services/OutlookToolHost.cs` — tool catalog construction and
   per-tool admin-write gating.
 - `Services/Tools/LiveOutlookSurface.cs` — Outlook COM surface for
-  read/write/search; AdvancedSearch + iterative-folder fallback; budgeted
-  / early-stop scan policy.
+  reading and changing messages, exports and the current selection.
+- `Services/Tools/MailQueryEngine.cs`, `Services/Tools/OutlookMailReader.cs`
+  — every mailbox-wide search, count, aggregate and export: bulk folder
+  reads through Outlook's Table API, in short slices on the UI thread, with
+  unreadable folders reported instead of skipped.
 - `Services/Export/ExcelWorkbookBuilder.cs`,
   `Services/Export/ExcelCellCoercer.cs` — ClosedXML Excel construction.
 - `Services/Export/PdfRenderer.cs`,

@@ -22,16 +22,15 @@ namespace OutlookAI.Services.Tools
             {
                 ct.ThrowIfCancellationRequested();
                 var args = AggregateMessagesArgsParser.Parse(argsJson);
-                var buckets = surface.AggregateMessages(args, ct) ?? new AggregationBucket[0];
-
-                var total = buckets.Sum(b => b.Count);
+                var result = surface.AggregateMessages(args, ct);
 
                 var json = new JObject(
-                    new JProperty("buckets", new JArray(buckets.Select(b =>
+                    new JProperty("buckets", new JArray(result.Buckets.Select(b =>
                         new JObject(
                             new JProperty("label", b.Label ?? ""),
                             new JProperty("count", b.Count))))),
-                    new JProperty("total", total));
+                    new JProperty("total", result.Total));
+                result.Coverage.WriteTo(json);
                 return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch (OperationCanceledException)
