@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using OutlookAI.Diagnostics;
 
 namespace OutlookAI.Services
 {
@@ -89,6 +90,10 @@ namespace OutlookAI.Services
     /// and refresh. Both the chat and voice services consume the OAuth
     /// <c>access_token</c> returned by <see cref="GetAccessTokenAsync"/>.
     ///
+    /// Every RDS session shares one auth.json, and each renewal replaces the
+    /// refresh token. So sessions renew one at a time under a file lock, and
+    /// follow the file whenever another session has changed it.
+    ///
     /// Phase 1 reuses the public Codex CLI <c>client_id</c>; the OAuth grant
     /// covers ChatGPT consumer-subscription routing for both
     /// <c>chatgpt.com/backend-api/codex/responses</c> and
@@ -114,7 +119,18 @@ namespace OutlookAI.Services
         private readonly bool _ownsHttp;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
-        private StoredTokens _cached;
+        // Token endpoints can be slow, and giving up on a renewal the server
+        // has already carried out would lose the new refresh token.
+        private static readonly TimeSpan ServerTimeout = TimeSpan.FromSeconds(120);
+        private static readonly TimeSpan LockTimeout = ServerTimeout + TimeSpan.FromSeconds(10);
+        private const int BusyRetries = 20;
+        private const int BusyDelayMs = 50;
+
+        private readonly object _sync = new object();
+        private StoredTokens _cached;   // these three under _sync
+        private string _fileStamp;
+        private bool _unsaved;
+        private Task<StoredTokens> _renewal;
         private bool _disposed;
 
         public event EventHandler<AuthStatus> StatusChanged;
@@ -142,7 +158,7 @@ namespace OutlookAI.Services
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             return new HttpClient
             {
-                Timeout = TimeSpan.FromSeconds(60)
+                Timeout = ServerTimeout
             };
         }
 
@@ -153,37 +169,73 @@ namespace OutlookAI.Services
         /// </summary>
         public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
+            Task<StoredTokens> renewal;
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                EnsureLoaded();
-                if (_cached == null)
-                {
-                    throw new NotSignedInException(NotSignedInMessage, "Not signed in");
-                }
-
-                if (NeedsRefresh(_cached))
-                {
-                    var refreshed = await RefreshAsync(_cached.RefreshToken, cancellationToken).ConfigureAwait(false);
-                    PersistTokens(refreshed);
-                }
-
-                return _cached.AccessToken;
+                var tokens = Load();
+                if (tokens == null) throw NotSignedIn();
+                if (!NeedsRefresh(tokens) && !Unsaved) return tokens.AccessToken;
+                if (_renewal == null || _renewal.IsCompleted) _renewal = Task.Run(() => RenewAsync());
+                renewal = _renewal;
             }
             finally
             {
                 _gate.Release();
             }
+
+            // Stop ends this wait, never the renewal: the server may already
+            // have replaced the refresh token, and the answer has to be saved.
+            var stopped = new TaskCompletionSource<bool>();
+            using (cancellationToken.Register(() => stopped.TrySetResult(true)))
+            {
+                await Task.WhenAny(renewal, stopped.Task).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return (await renewal.ConfigureAwait(false)).AccessToken;
         }
+
+        private async Task<StoredTokens> RenewAsync()
+        {
+            StoredTokens fresh;
+            using (await FileLock.AcquireAsync(_lockPath, LockTimeout).ConfigureAwait(false))
+            {
+                var tokens = Load();
+                if (tokens == null) throw NotSignedIn();
+                if (!NeedsRefresh(tokens))
+                {
+                    if (Unsaved) KeepAndTrySave(tokens);
+                    return tokens;
+                }
+
+                try
+                {
+                    fresh = await RefreshAsync(tokens).ConfigureAwait(false);
+                }
+                catch (NotSignedInException)
+                {
+                    // A program that doesn't take the lock (Codex CLI on the
+                    // same file) may have renewed it first.
+                    var theirs = Load();
+                    if (theirs == null || theirs.RefreshToken == tokens.RefreshToken || NeedsRefresh(theirs)) throw;
+                    return theirs;
+                }
+                KeepAndTrySave(fresh);
+            }
+            RaiseStatusChanged(AuthStatus.FromTokens(fresh));
+            return fresh;
+        }
+
+        private static NotSignedInException NotSignedIn() => new NotSignedInException(NotSignedInMessage, "Not signed in");
 
         public AuthStatus GetStatus()
         {
             try
             {
-                EnsureLoaded();
-                return _cached == null
+                var tokens = Load();
+                return tokens == null
                     ? AuthStatus.Unauthenticated()
-                    : AuthStatus.FromTokens(_cached);
+                    : AuthStatus.FromTokens(tokens);
             }
             catch (Exception ex)
             {
@@ -218,7 +270,13 @@ namespace OutlookAI.Services
                     }
 
                     var tokens = await ExchangeCodeAsync(callback.Code, redirectUri, verifier, cancellationToken).ConfigureAwait(false);
-                    PersistTokens(tokens);
+                    var dir = Path.GetDirectoryName(_authPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    using (await FileLock.AcquireAsync(_lockPath, LockTimeout).ConfigureAwait(false))
+                    {
+                        Save(tokens);
+                    }
+                    RaiseStatusChanged(AuthStatus.FromTokens(tokens));
                 }
                 finally
                 {
@@ -242,28 +300,20 @@ namespace OutlookAI.Services
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                _cached = null;
-                try
+                // Under the lock, so a renewal in another session can't put the
+                // file back afterwards.
+                if (File.Exists(_authPath))
                 {
-                    if (File.Exists(_authPath))
+                    using (await FileLock.AcquireAsync(_lockPath, LockTimeout).ConfigureAwait(false))
                     {
-                        File.Delete(_authPath);
+                        WhenNotBusy(() => File.Delete(_authPath));
                     }
                 }
-                catch
+                lock (_sync)
                 {
-                    // Best-effort delete.
-                }
-                try
-                {
-                    if (File.Exists(_lockPath))
-                    {
-                        File.Delete(_lockPath);
-                    }
-                }
-                catch
-                {
-                    // Best-effort delete.
+                    _cached = null;
+                    _fileStamp = null;
+                    _unsaved = false;
                 }
             }
             finally
@@ -384,39 +434,52 @@ namespace OutlookAI.Services
             }
         }
 
-        private async Task<StoredTokens> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
+        private async Task<StoredTokens> RefreshAsync(StoredTokens current)
         {
-            if (string.IsNullOrEmpty(refreshToken))
-            {
-                throw new NotSignedInException(
-                    "OutlookAI's ChatGPT sign-in has expired and can't be renewed. An admin signs in again for everyone: Settings in the AI Assistant group on the ribbon.",
-                    "Sign-in expired");
-            }
+            if (string.IsNullOrEmpty(current.RefreshToken)) throw SignInExpired();
 
             var body = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 { "grant_type", "refresh_token" },
                 { "client_id", ClientId },
-                { "refresh_token", refreshToken }
+                { "refresh_token", current.RefreshToken }
             });
 
-            using (var response = await _http.PostAsync(TokenEndpoint, body, cancellationToken).ConfigureAwait(false))
+            try
             {
-                var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
+                using (var response = await _http.PostAsync(TokenEndpoint, body).ConfigureAwait(false))
                 {
-                    throw new InvalidOperationException("OAuth refresh failed: " + (int)response.StatusCode + " " + text);
+                    var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.Unauthorized
+                        || (response.StatusCode == HttpStatusCode.BadRequest && text.Contains("invalid_grant")))
+                    {
+                        throw SignInExpired();
+                    }
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        throw new InvalidOperationException("OAuth refresh failed: " + (int)response.StatusCode + " " + text);
+                    }
+                    // OpenAI sometimes leaves refresh_token or id_token (which
+                    // names the account) out of the answer: keep what we have.
+                    var fresh = ParseTokenResponse(text);
+                    if (string.IsNullOrEmpty(fresh.RefreshToken)) fresh.RefreshToken = current.RefreshToken;
+                    if (string.IsNullOrEmpty(fresh.IdToken)) fresh.IdToken = current.IdToken;
+                    if (string.IsNullOrEmpty(fresh.AccountId)) fresh.AccountId = current.AccountId;
+                    if (string.IsNullOrEmpty(fresh.Email)) fresh.Email = current.Email;
+                    return fresh;
                 }
-                var fresh = ParseTokenResponse(text);
-                // OpenAI sometimes omits refresh_token from refresh responses; keep
-                // the previous one when that happens so we can keep refreshing.
-                if (string.IsNullOrEmpty(fresh.RefreshToken))
-                {
-                    fresh.RefreshToken = refreshToken;
-                }
-                return fresh;
+            }
+            catch (OperationCanceledException ex)
+            {
+                // HttpClient reports its timeout as a cancellation, which
+                // callers would take for the user pressing Stop.
+                throw new TimeoutException("The ChatGPT sign-in server did not answer. Try again.", ex);
             }
         }
+
+        private static NotSignedInException SignInExpired() => new NotSignedInException(
+            "OutlookAI's ChatGPT sign-in has expired and can't be renewed. An admin signs in again for everyone: Settings in the AI Assistant group on the ribbon.",
+            "Sign-in expired");
 
         private static StoredTokens ParseTokenResponse(string json)
         {
@@ -551,30 +614,92 @@ namespace OutlookAI.Services
         // Persistence
         // -------------------------------------------------------------------
 
-        private void EnsureLoaded()
+        private bool Unsaved
         {
-            if (_cached != null)
+            get { lock (_sync) return _unsaved; }
+        }
+
+        // The current sign-in, or null. Reads the file again whenever another
+        // session has changed it.
+        private StoredTokens Load()
+        {
+            lock (_sync)
             {
-                return;
-            }
-            if (!File.Exists(_authPath))
-            {
-                return;
-            }
-            try
-            {
-                var json = File.ReadAllText(_authPath, Encoding.UTF8);
-                _cached = ParseStoredJson(json);
-            }
-            catch
-            {
-                _cached = null;
+                for (var attempt = 1; ; attempt++)
+                {
+                    var stamp = Stamp();
+                    if (stamp == null)
+                    {
+                        // Also looks missing for an instant while being replaced.
+                        if (_cached != null && attempt < 3)
+                        {
+                            Thread.Sleep(BusyDelayMs);
+                            continue;
+                        }
+                        _cached = null;
+                        _fileStamp = null;
+                        _unsaved = false;
+                        return null;
+                    }
+                    if (stamp == _fileStamp) return _cached;
+
+                    try
+                    {
+                        var stored = ParseStoredJson(ReadShared());
+                        _cached = stored.AccessToken.Length == 0 && stored.RefreshToken.Length == 0 ? null : stored;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        if (attempt < 5)
+                        {
+                            Thread.Sleep(BusyDelayMs);
+                            continue;
+                        }
+                        if (_cached != null) return _cached;
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (attempt < 3)
+                        {
+                            Thread.Sleep(BusyDelayMs);
+                            continue;
+                        }
+                        TraceLog.Write("sign-in file is damaged: " + ex.GetType().Name, "CodexAuth");
+                        _cached = null;
+                    }
+                    _fileStamp = stamp;
+                    _unsaved = false;
+                    return _cached;
+                }
             }
         }
 
-        private static StoredTokens ParseStoredJson(string json)
+        private string Stamp()
         {
-            var obj = JObject.Parse(json);
+            var file = new FileInfo(_authPath);
+            return file.Exists ? file.LastWriteTimeUtc.Ticks + ":" + file.Length : null;
+        }
+
+        // Shares delete access, so this read never blocks a session that is
+        // replacing the file.
+        private string ReadShared()
+        {
+            using (var stream = new FileStream(_authPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+            {
+                return reader.ReadToEnd();
+            }
+        }
+
+        internal static StoredTokens ParseStoredJson(string json)
+        {
+            // Preserve ISO offsets. Converting a Json.NET Date token back to a
+            // string can swap the month and day on a French Windows profile.
+            JObject obj;
+            using (var reader = new Newtonsoft.Json.JsonTextReader(new StringReader(json))
+                { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })
+                obj = JObject.Load(reader);
             var tokens = obj["tokens"] as JObject ?? obj;
             return new StoredTokens
             {
@@ -591,17 +716,32 @@ namespace OutlookAI.Services
         private static DateTimeOffset? TryParseDate(string raw)
         {
             DateTimeOffset parsed;
-            return DateTimeOffset.TryParse(raw, out parsed) ? parsed : (DateTimeOffset?)null;
+            return DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out parsed) ? parsed : (DateTimeOffset?)null;
         }
 
-        private void PersistTokens(StoredTokens tokens)
+        // The old refresh token no longer works, so a failed save must not lose
+        // the new one: this session goes on with it and saves it later.
+        private void KeepAndTrySave(StoredTokens tokens)
         {
-            var dir = Path.GetDirectoryName(_authPath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            try
             {
-                Directory.CreateDirectory(dir);
+                Save(tokens);
             }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                TraceLog.Write("could not save the renewed sign-in: " + ex.GetType().Name + " 0x" + ex.HResult.ToString("X8"), "CodexAuth");
+                lock (_sync)
+                {
+                    _cached = tokens;
+                    _unsaved = true;
+                }
+            }
+        }
 
+        // Callers hold the file lock.
+        private void Save(StoredTokens tokens)
+        {
             var payload = new JObject(
                 new JProperty("tokens", new JObject(
                     new JProperty("access_token", tokens.AccessToken),
@@ -616,30 +756,55 @@ namespace OutlookAI.Services
                             : null))),
                 new JProperty("last_refresh", DateTimeOffset.UtcNow.ToString("o")));
 
-            var temp = _authPath + ".tmp";
-            File.WriteAllText(temp, payload.ToString(Newtonsoft.Json.Formatting.Indented), new UTF8Encoding(false));
+            var json = payload.ToString(Newtonsoft.Json.Formatting.Indented);
+            var temp = _authPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                if (File.Exists(_authPath))
+                Write(temp, json);
+                WhenNotBusy(() =>
                 {
-                    File.Replace(temp, _authPath, null);
-                }
-                else
-                {
-                    File.Move(temp, _authPath);
-                }
+                    if (File.Exists(_authPath)) File.Replace(temp, _authPath, null);
+                    else File.Move(temp, _authPath);
+                });
             }
-            catch
+            finally
             {
-                if (File.Exists(temp))
-                {
-                    try { File.Delete(temp); } catch { /* ignore */ }
-                }
-                throw;
+                try { File.Delete(temp); } catch { /* already moved, or in use */ }
             }
 
-            _cached = tokens;
-            RaiseStatusChanged(AuthStatus.FromTokens(tokens));
+            lock (_sync)
+            {
+                _cached = tokens;
+                _fileStamp = Stamp();
+                _unsaved = false;
+            }
+        }
+
+        private static void Write(string path, string json)
+        {
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                var bytes = new UTF8Encoding(false).GetBytes(json);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+        }
+
+        // Another session or a virus scanner may have the file open briefly.
+        private static void WhenNotBusy(Action change)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    change();
+                    return;
+                }
+                catch (Exception ex) when (attempt < BusyRetries && (ex is IOException || ex is UnauthorizedAccessException))
+                {
+                    Thread.Sleep(BusyDelayMs);
+                }
+            }
         }
 
         private void RaiseStatusChanged(AuthStatus status)
@@ -666,6 +831,9 @@ namespace OutlookAI.Services
                 return;
             }
             _disposed = true;
+            // Outlook is closing: let a renewal under way finish, or its new
+            // refresh token is lost for every session.
+            try { _renewal?.Wait(TimeSpan.FromSeconds(5)); } catch { /* its caller has the error */ }
             if (_ownsHttp)
             {
                 _http.Dispose();
