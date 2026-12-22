@@ -251,6 +251,12 @@ everyone reopens Outlook when it finishes. Updates keep
 C:\Program Files\OutlookAI\config.xml and the Settings in
 C:\ProgramData\OutlookAI.
 
+The installer copies the new version to C:\Program Files\OutlookAI.new and
+checks it before it closes Outlook or changes anything. The version it
+replaces waits in C:\Program Files\OutlookAI.old until the install is done,
+and comes back if the new one can't be put in place. If a run is cut short
+(power loss, closed window), run the installer again.
+
 The updater needs HTTPS access to api.github.com, github.com and the
 *.githubusercontent.com hosts GitHub redirects release downloads to.
 Downloads go to %LOCALAPPDATA%\OutlookAI\Updates\<tag>\ and each attempt

@@ -27,7 +27,7 @@ namespace OutlookAI.Tests.Deploy
 
         private static string PsQuote(string value) => "'" + value.Replace("'", "''") + "'";
 
-        // Runs `body` after loading the installer's *OutlookAI*Config* functions and
+        // Runs `body` after loading the installer's *-OutlookAI* functions and
         // returns its "key=value" output lines. In `body`, `Get-InstallerStep 5`
         // returns the installer's step 5 as a script block.
         private static Dictionary<string, string> RunInstallerHelpers(string body)
@@ -40,7 +40,7 @@ namespace OutlookAI.Tests.Deploy
                 .AppendLine("$tokens = $null; $errors = $null")
                 .AppendLine("$ast = [System.Management.Automation.Language.Parser]::ParseFile(" + installer + ", [ref]$tokens, [ref]$errors)")
                 .AppendLine("if ($errors.Count -gt 0) { throw ('installer parse errors: ' + $errors.Count) }")
-                .AppendLine("$functions = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -like '*OutlookAI*Config*' }, $true)")
+                .AppendLine("$functions = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -like '*-OutlookAI*' }, $true)")
                 .AppendLine("if (@($functions).Count -lt 2) { throw 'installer config helpers not found' }")
                 .AppendLine("foreach ($f in $functions) { . ([ScriptBlock]::Create($f.Extent.Text)) }")
                 .AppendLine("$installerText = [System.IO.File]::ReadAllText(" + installer + ")")
@@ -101,6 +101,8 @@ namespace OutlookAI.Tests.Deploy
                 Directory.CreateDirectory(Path.Combine(InstallPath, "Application Files", "OutlookAI_1_0_0_4"));
                 File.WriteAllText(Path.Combine(InstallPath, "Application Files", "OutlookAI_1_0_0_4", "OutlookAI.dll.deploy"), "old");
                 File.WriteAllText(Path.Combine(InstallPath, "OutlookAI.dll"), "old");
+                File.WriteAllText(Path.Combine(InstallPath, "OutlookAI.vsto"), "old");
+                File.WriteAllText(Path.Combine(InstallPath, "version.json"), "old");
                 Directory.CreateDirectory(BackupRoot);
                 Directory.CreateDirectory(SourcePath);
                 Directory.CreateDirectory(UsersRoot);
@@ -116,6 +118,27 @@ namespace OutlookAI.Tests.Deploy
 
             public string UserConfigPath(string user) => Path.Combine(UsersRoot, user, "AppData", "Roaming", "OutlookAI", "config.xml");
 
+            // A published release: OutlookAI.vsto points at one version, whose
+            // manifest lists its files. An older version may still be there.
+            public void WriteRelease(string version, string dll)
+            {
+                var folder = Path.Combine(SourcePath, "Application Files", "OutlookAI_" + version);
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "OutlookAI.dll.deploy"), dll);
+                File.WriteAllText(Path.Combine(folder, "OutlookAI.dll.config.deploy"), "<configuration/>");
+                var manifest = "<asmv1:assembly xmlns:asmv1=\"urn:schemas-microsoft-com:asm.v1\" xmlns=\"urn:schemas-microsoft-com:asm.v2\">"
+                    + "<dependency><dependentAssembly dependencyType=\"preRequisite\"/></dependency>"
+                    + "<dependency><dependentAssembly dependencyType=\"install\" codebase=\"OutlookAI.dll\" size=\"" + dll.Length + "\"/></dependency>"
+                    + "<file name=\"OutlookAI.dll.config\" size=\"16\"/></asmv1:assembly>";
+                File.WriteAllText(Path.Combine(folder, "OutlookAI.dll.manifest"), manifest);
+                File.WriteAllText(Path.Combine(SourcePath, "OutlookAI.vsto"),
+                    "<asmv1:assembly xmlns:asmv1=\"urn:schemas-microsoft-com:asm.v1\" xmlns=\"urn:schemas-microsoft-com:asm.v2\"><dependency>"
+                    + "<dependentAssembly dependencyType=\"install\" codebase=\"Application Files\\OutlookAI_" + version + "\\OutlookAI.dll.manifest\" size=\"" + manifest.Length + "\"/>"
+                    + "</dependency></asmv1:assembly>");
+            }
+
+            public string Installed(string file) => File.ReadAllText(Path.Combine(InstallPath, file));
+
             // A backup keeps the write time of the config.xml it copied.
             public void WriteBackup(string nameTimestamp, DateTime writtenUtc, string content)
             {
@@ -129,6 +152,8 @@ namespace OutlookAI.Tests.Deploy
             {
                 var body = new StringBuilder()
                     .AppendLine("$InstallPath = " + PsQuote(InstallPath))
+                    .AppendLine("$NewVersionPath = $InstallPath + '.new'")
+                    .AppendLine("$OldVersionPath = $InstallPath + '.old'")
                     .AppendLine("$ConfigFilePath = Join-Path $InstallPath 'config.xml'")
                     .AppendLine("$BackupRoot = " + PsQuote(BackupRoot))
                     .AppendLine("$SourcePath = " + PsQuote(SourcePath))
@@ -482,6 +507,101 @@ namespace OutlookAI.Tests.Deploy
                 Assert.Equal("admin", XDocument.Load(sandbox.ConfigPath).Root.Element("AdminPassword").Value);
                 Assert.Equal("config.xml", r["left"]);
             }
+        }
+
+        private const string Stage = "Copy-OutlookAIPayload -From $SourcePath -To $NewVersionPath";
+        private const string RestoreVersion = "Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath";
+
+        [Fact]
+        public void Update_InstallsTheVersionTheReleasePointsAt()
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                File.WriteAllText(sandbox.ConfigPath, "<Config/>");
+                sandbox.WriteRelease("1_0_0_9", "nine");
+                sandbox.WriteRelease("1_0_0_10", "ten");
+
+                var r = sandbox.Run(Stage, "2", "3", "4");
+
+                Assert.Equal("ten", sandbox.Installed("OutlookAI.dll"));
+                Assert.Equal("Application Files,config.xml,OutlookAI.dll,OutlookAI.dll.config,OutlookAI.dll.manifest,OutlookAI.vsto", r["left"]);
+                Assert.False(Directory.Exists(Path.Combine(sandbox.InstallPath, "Application Files", "OutlookAI_1_0_0_4")));
+                Assert.Equal("<Config/>", sandbox.Installed("config.xml"));
+            }
+        }
+
+        [Theory]
+        [InlineData("OutlookAI.dll.deploy", null, "OutlookAI.dll.deploy is missing")]
+        [InlineData("OutlookAI.dll.deploy", "ne", "OutlookAI.dll.deploy is damaged")]
+        [InlineData("OutlookAI.dll.config.deploy", null, "OutlookAI.dll.config.deploy is missing")]
+        [InlineData("OutlookAI.dll.manifest", null, "OutlookAI.dll.manifest is missing")]
+        [InlineData("OutlookAI.dll.manifest", "<asmv1", "OutlookAI.dll.manifest")]
+        public void Update_ADamagedRelease_IsRefusedBeforeAnythingIsChanged(string file, string content, string reason)
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                sandbox.WriteRelease("1_0_0_10", "new version");
+                var path = Path.Combine(sandbox.SourcePath, "Application Files", "OutlookAI_1_0_0_10", file);
+                if (content == null) File.Delete(path); else File.WriteAllText(path, content);
+
+                var r = sandbox.Run("try { " + Stage + "; 'refused=no' } catch { 'refused=' + $_.Exception.Message }");
+
+                Assert.Contains(reason, r["refused"]);
+                Assert.Equal("Application Files,OutlookAI.dll,OutlookAI.vsto,version.json", r["left"]);
+                Assert.Equal("old", sandbox.Installed("OutlookAI.dll"));
+            }
+        }
+
+        [Theory]
+        [InlineData("2", "OutlookAI")]
+        [InlineData("3", "OutlookAI.new")]
+        public void Update_ASwapThatFails_PutsThePreviousVersionBack(string step, string folder)
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                File.WriteAllText(sandbox.ConfigPath, "<Config/>");
+                sandbox.WriteRelease("1_0_0_10", "new");
+
+                // A file held open keeps its folder from being moved.
+                var r = sandbox.Run(Stage,
+                    step == "3" ? "2" : "",
+                    "$held = Get-ChildItem -LiteralPath (Join-Path (Split-Path $InstallPath) '" + folder + "\\Application Files') -Recurse -Filter 'OutlookAI.dll.deploy' | Select-Object -First 1",
+                    "$open = [System.IO.File]::Open($held.FullName, 'Open', 'Read', 'None')",
+                    "try { . (Get-InstallerStep " + step + ") | Out-Null; 'swap=ok' } catch { 'swap=' + $_.Exception.Message }",
+                    "$open.Dispose()");
+
+                Assert.Contains(step == "2" ? "stays installed" : "previous one is back", r["swap"]);
+                Assert.Equal("Application Files,config.xml,OutlookAI.dll,OutlookAI.vsto,version.json", r["left"]);
+                Assert.Equal("old", sandbox.Installed("OutlookAI.dll"));
+                Assert.Equal("old", sandbox.Installed("Application Files\\OutlookAI_1_0_0_4\\OutlookAI.dll.deploy"));
+            }
+        }
+
+        [Fact]
+        public void Update_InterruptedBetweenTheSwapSteps_CanBeUndoneByTheNextRun()
+        {
+            using (var sandbox = new InstallSandbox())
+            {
+                sandbox.WriteRelease("1_0_0_10", "new");
+                sandbox.Run(Stage, "2",
+                    "Move-Item -LiteralPath (Join-Path $NewVersionPath 'OutlookAI.dll') -Destination $InstallPath");
+                Assert.False(File.Exists(Path.Combine(sandbox.InstallPath, "OutlookAI.vsto")));
+
+                var r = sandbox.Run(RestoreVersion);
+
+                Assert.Equal("Application Files,OutlookAI.dll,OutlookAI.vsto,version.json", r["left"]);
+                Assert.Equal("old", sandbox.Installed("OutlookAI.dll"));
+            }
+        }
+
+        [Fact]
+        public void Order_ChecksTheReleaseFirst_AndRecordsTheVersionLast()
+        {
+            var src = File.ReadAllText(RepoFiles.Find("Deploy", "Install-OutlookAI.ps1"));
+
+            Assert.InRange(src.IndexOf("Copy-OutlookAIPayload -From", StringComparison.Ordinal), 0, src.IndexOf("# --- 0.", StringComparison.Ordinal));
+            Assert.True(src.IndexOf("version.json\"", StringComparison.Ordinal) > src.IndexOf("# --- 11.", StringComparison.Ordinal));
+            Assert.DoesNotContain(src, c => c > 127);   // PowerShell 5.1 reads it as ANSI
         }
 
         [Fact]

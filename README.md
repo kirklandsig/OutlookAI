@@ -428,6 +428,10 @@ up; delete that folder too to remove everything.
   the chat panes say where to sign in, and Settings flags the default admin
   password.
 - **v2.3.0:** Quick Tools → Clean up images → PDF.
+- **v2.3.2:** faster searches, counts and exports that say when part of the
+  mailbox could not be read; RDS sessions renew the shared sign-in one at a
+  time; cut-off answers are reported; updates check the new version before
+  replacing the old one.
 
 **Known gaps / explicit follow-ups:**
 

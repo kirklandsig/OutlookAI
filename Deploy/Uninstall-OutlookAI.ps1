@@ -63,14 +63,16 @@ if (Test-Path $InstallPath) {
 } else {
     Write-Host "  Already absent: $InstallPath" -ForegroundColor Gray
 }
+# Left behind by an install that was cut short.
+Remove-Item -Path "$InstallPath.new", "$InstallPath.old" -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "  Done." -ForegroundColor Green
 
 # --- 3. Local OAuth credentials (preserve Backups) -----------------------
 Write-Host "[3/3] Removing local OAuth credentials (preserving Backups)..." -ForegroundColor Yellow
 $authFile  = Join-Path $ProgramDataPath "auth.json"
 $lockFile  = Join-Path $ProgramDataPath "auth.json.refresh.lock"
-$tempFile  = Join-Path $ProgramDataPath "auth.json.tmp"
-foreach ($path in @($authFile, $lockFile, $tempFile)) {
+$tempFiles = @(Get-ChildItem -Path $ProgramDataPath -Filter "auth.json.*tmp" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+foreach ($path in @($authFile, $lockFile) + $tempFiles) {
     if (Test-Path $path) {
         Remove-Item -Path $path -Force
         Write-Host "  Removed: $path" -ForegroundColor Gray

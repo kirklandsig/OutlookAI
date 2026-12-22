@@ -117,7 +117,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
         throw "git rev-parse failed (exit=$LASTEXITCODE, output='$commit'). Run from a git working tree."
     }
-    $buildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $buildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", [System.Globalization.CultureInfo]::InvariantCulture)
     $versionJson = [ordered]@{
         tag = $Tag
         commit = $commit
