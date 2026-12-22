@@ -197,7 +197,9 @@ Settings dialog doesn't show:
   CodexAuthPath              where the shared ChatGPT sign-in is stored
                              (default C:\ProgramData\OutlookAI\auth.json)
   VoiceModel                 the voice transcription model
-                             (default gpt-realtime-1.5)
+                             (default gpt-transcribe; an older
+                             gpt-realtime-... value counts as the default,
+                             since those models can't transcribe)
   MaxBulkExportRows          the most messages one complete-list Excel
                              export collects (default 2000, at most 10000)
   ModelCatalogClientVersion  the Codex version the model list request
@@ -386,9 +388,14 @@ ChatGPT Codex backend returns 4xx:
   - 429: ChatGPT subscription rate-limited; wait or upgrade plan.
   - 403 with HTML body: Cloudflare challenge; retry once.
 
-Realtime voice fails with "beta_api_shape_disabled":
-  - Should not happen on this build (no OpenAI-Beta header is sent).
-    If you see it, file an issue with the exact error_id.
+Dictation fails:
+  - "No microphone found" in a remote session: the user turns on audio
+    recording in the Remote Desktop connection (Local Resources > Remote
+    audio > Settings), and the server must allow it (Group Policy: Remote
+    Desktop Session Host > Device and Resource Redirection > Allow audio
+    recording redirection).
+  - "The model ... does not exist": remove VoiceModel from
+    C:\Program Files\OutlookAI\config.xml.
 
 PDF export fails with HRESULT 0x8007139F:
   - Indicates a WebView2 user-data folder conflict. The current build
