@@ -26,11 +26,30 @@ namespace OutlookAI.Services.Tools
             _ids = ids;
         }
 
-        public string Name(bool openInOutlook)
+        public string Describe(bool openInOutlook, out bool empty)
         {
             var folder = Folder(openInOutlook);
-            try { return folder.Name ?? ""; }
-            finally { OutlookMailReader.Release(folder); }
+            Outlook.Items items = null;
+            Outlook.Store store = null;
+            try
+            {
+                items = folder.Items;
+                empty = items.Count == 0;
+                // A colleague's calendar is called "Calendar" as well.
+                var name = folder.Name ?? "";
+                try
+                {
+                    store = folder.Store;
+                    return name + " in " + store.DisplayName;
+                }
+                catch (Exception) { return name + " (unknown mailbox)"; }
+            }
+            finally
+            {
+                OutlookMailReader.Release(store);
+                OutlookMailReader.Release(items);
+                OutlookMailReader.Release(folder);
+            }
         }
 
         private Outlook.MAPIFolder Folder(bool openInOutlook)
@@ -82,7 +101,12 @@ namespace OutlookAI.Services.Tools
 
         private Appointment TryDescribe(Outlook.AppointmentItem item, string storeId, bool withAttendees)
         {
-            try { return Describe(item, storeId, withAttendees); }
+            try
+            {
+                // A series that wasn't expanded: its own start says nothing about this period.
+                if (item.RecurrenceState == Outlook.OlRecurrenceState.olApptMaster) return null;
+                return Describe(item, storeId, withAttendees);
+            }
             catch (Exception) { return null; }
             finally { OutlookMailReader.Release(item); }
         }
@@ -124,10 +148,12 @@ namespace OutlookAI.Services.Tools
             MailItemId id;
             if (!_ids.TryResolve(parts[0], out id))
                 throw new MailAccessException("appointment_not_found", "Unknown appointment_id. Use an id from outlook_search_calendar.");
+            object opened = null;
             Outlook.AppointmentItem item = null;
             try
             {
-                item = _application.Session.GetItemFromID(id.EntryId, OutlookMailReader.Store(id.StoreId)) as Outlook.AppointmentItem;
+                opened = _application.Session.GetItemFromID(id.EntryId, OutlookMailReader.Store(id.StoreId));
+                item = opened as Outlook.AppointmentItem;
                 if (item != null && parts.Length > 1) item = Occurrence(item, parts[1]);
                 if (item == null) throw NotFound(null);
 
@@ -141,7 +167,12 @@ namespace OutlookAI.Services.Tools
                 };
             }
             catch (COMException ex) { throw NotFound(ex); }
-            finally { OutlookMailReader.Release(item); }
+            finally
+            {
+                // A series that stays open gives out old copies of its occurrences.
+                if (!ReferenceEquals(item, opened)) OutlookMailReader.Release(item);
+                OutlookMailReader.Release(opened);
+            }
         }
 
         private static MailAccessException NotFound(Exception inner)
@@ -155,15 +186,30 @@ namespace OutlookAI.Services.Tools
                 || !DateTime.TryParseExact(startText, OccurrenceFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out start))
                 return series;
             var pattern = series.GetRecurrencePattern();
-            try { return pattern.GetOccurrence(start); }
-            catch (COMException) { /* an occurrence that was moved is only listed as an exception */ }
-            foreach (Outlook.Exception changed in pattern.Exceptions)
+            Outlook.Exceptions exceptions = null;
+            try
             {
-                if (changed.Deleted) continue;
-                var occurrence = changed.AppointmentItem;
-                if (occurrence.Start == start) return occurrence;
+                try { return pattern.GetOccurrence(start); }
+                catch (COMException) { /* an occurrence that was moved is only listed as an exception */ }
+                exceptions = pattern.Exceptions;
+                foreach (Outlook.Exception changed in exceptions)
+                {
+                    try
+                    {
+                        if (changed.Deleted) continue;
+                        var occurrence = changed.AppointmentItem;
+                        if (occurrence.Start == start) return occurrence;
+                        OutlookMailReader.Release(occurrence);
+                    }
+                    finally { OutlookMailReader.Release(changed); }
+                }
+                return null;
             }
-            return null;
+            finally
+            {
+                OutlookMailReader.Release(exceptions);
+                OutlookMailReader.Release(pattern);
+            }
         }
 
         /// <summary>Shows a filled-in appointment window. Nothing is in the calendar until the user saves it.</summary>

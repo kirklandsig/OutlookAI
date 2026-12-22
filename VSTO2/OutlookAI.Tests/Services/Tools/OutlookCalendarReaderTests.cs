@@ -32,9 +32,11 @@ namespace OutlookAI.Tests.Services.Tools
             _items.SetupSet(i => i.IncludeRecurrences = It.IsAny<bool>()).Callback((bool on) => _calls.Add("recurrences " + on));
         }
 
-        private static Mock<Outlook.MAPIFolder> Folder(string name, Outlook.OlItemType holds)
+        private static Mock<Outlook.MAPIFolder> Folder(string name, Outlook.OlItemType holds, string mailbox = "me@example.com", int count = 1)
         {
             var folder = new Mock<Outlook.MAPIFolder>();
+            folder.Setup(f => f.Store).Returns(Mock.Of<Outlook.Store>(s => s.DisplayName == mailbox));
+            folder.Setup(f => f.Items).Returns(Mock.Of<Outlook.Items>(i => i.Count == count));
             folder.Setup(f => f.Name).Returns(name);
             folder.Setup(f => f.StoreID).Returns("store");
             folder.Setup(f => f.DefaultItemType).Returns(holds);
@@ -49,6 +51,7 @@ namespace OutlookAI.Tests.Services.Tools
             item.Setup(i => i.Start).Returns(start);
             item.Setup(i => i.End).Returns(start.AddHours(1));
             item.Setup(i => i.IsRecurring).Returns(recurring);
+            if (recurring) item.Setup(i => i.RecurrenceState).Returns(Outlook.OlRecurrenceState.olApptOccurrence);
             item.Setup(i => i.BusyStatus).Returns(Outlook.OlBusyStatus.olBusy);
             return item;
         }
@@ -116,6 +119,16 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void Read_ASeriesOutlookDidNotExpand_CountsAsUnreadable()
+        {
+            var series = Item("series", Monday, recurring: true);
+            series.Setup(i => i.RecurrenceState).Returns(Outlook.OlRecurrenceState.olApptMaster);
+            Holds(series);
+
+            Assert.Null(Assert.Single(Reader().Read(false, Monday, Monday.AddDays(1), false)));
+        }
+
+        [Fact]
         public void Occurrences_HaveTheirOwnIds_AndAreReopenedByThem()
         {
             Holds(Item("standup", Monday.AddHours(9), recurring: true), Item("standup", Monday.AddDays(1).AddHours(9), recurring: true));
@@ -179,13 +192,15 @@ namespace OutlookAI.Tests.Services.Tools
         [Fact]
         public void OpenCalendar_IsUsedOnlyIfItIsACalendar()
         {
+            bool empty;
             var explorer = new Mock<Outlook.Explorer>();
             explorer.Setup(e => e.CurrentFolder).Returns(Folder("Inbox", Outlook.OlItemType.olMailItem).Object);
-            Assert.Equal("no_calendar_open", Assert.Throws<MailAccessException>(() => Reader(explorer.Object).Name(true)).Code);
-            Assert.Equal("Calendar", Reader(explorer.Object).Name(false));
+            Assert.Equal("no_calendar_open", Assert.Throws<MailAccessException>(() => Reader(explorer.Object).Describe(true, out empty)).Code);
+            Assert.Equal("Calendar in me@example.com", Reader(explorer.Object).Describe(false, out empty));
 
-            explorer.Setup(e => e.CurrentFolder).Returns(Folder("Office calendar", Outlook.OlItemType.olAppointmentItem).Object);
-            Assert.Equal("Office calendar", Reader(explorer.Object).Name(true));
+            explorer.Setup(e => e.CurrentFolder).Returns(Folder("Calendar", Outlook.OlItemType.olAppointmentItem, "jane@example.com", 0).Object);
+            Assert.Equal("Calendar in jane@example.com", Reader(explorer.Object).Describe(true, out empty));
+            Assert.True(empty);
         }
 
         [Fact]

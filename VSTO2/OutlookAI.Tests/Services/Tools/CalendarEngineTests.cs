@@ -16,12 +16,12 @@ namespace OutlookAI.Tests.Services.Tools
         private static Appointment Item(string subject, DateTime start, double hours = 1)
             => new Appointment { Subject = subject, Start = start, End = start.AddHours(hours) };
 
-        private static CalendarResult Read(FakeCalendar calendar, string text = null, Func<DateTime> clock = null, CancellationToken ct = default(CancellationToken))
+        private static CalendarResult Read(FakeCalendar calendar, string text = null, Func<DateTime> clock = null, CancellationToken ct = default(CancellationToken), bool open = false)
         {
             var marshaller = new OutlookThreadMarshaller(new SynchronizationContext(), Thread.CurrentThread.ManagedThreadId);
             var engine = new CalendarEngine(new UiSlices(marshaller), calendar);
             if (clock != null) engine.Clock = clock;
-            return engine.Read(new CalendarQuery { From = Monday, To = Monday.AddDays(1), Text = text }, ct);
+            return engine.Read(new CalendarQuery { From = Monday, To = Monday.AddDays(1), Text = text, OpenInOutlook = open }, ct);
         }
 
         private static string[] Subjects(CalendarResult result) => result.Appointments.Select(a => a.Subject).ToArray();
@@ -39,7 +39,7 @@ namespace OutlookAI.Tests.Services.Tools
 
             Assert.Equal(new[] { "overnight", "reminder", "early", "late" }, Subjects(result));
             Assert.True(result.Complete);
-            Assert.Equal("Calendar", result.Calendar);
+            Assert.Equal("Calendar in jane@example.com", result.Calendar);
         }
 
         [Fact]
@@ -71,6 +71,30 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void Text_FindsNamesWrittenTheOtherWayRound()
+        {
+            var lunch = Item("Lunch", Monday); lunch.Attendees = "Smith, Jane; Bob";
+
+            Assert.Equal(new[] { "Lunch" }, Subjects(Read(new FakeCalendar(lunch, Item("Jane alone", Monday)), "jane smith")));
+        }
+
+        [Fact]
+        public void Text_ThatIsAnAddress_IsNotACompleteSearch()
+        {
+            Assert.False(Read(new FakeCalendar(Item("a", Monday)), "jane@example.com").Complete);
+            Assert.True(Read(new FakeCalendar(Item("a", Monday)), "jane").Complete);
+        }
+
+        [Fact]
+        public void OpenCalendarWithNothingInIt_IsNotCalledEmpty()
+        {
+            Assert.True(Read(new FakeCalendar(), open: true).NothingVisible);
+            Assert.False(Read(new FakeCalendar(), open: true).Complete);
+            Assert.True(Read(new FakeCalendar()).Complete);
+            Assert.True(Read(new FakeCalendar(Item("last year", Monday.AddYears(-1))), open: true).Complete);
+        }
+
+        [Fact]
         public void UnreadableAppointments_AreReported()
         {
             var result = Read(new FakeCalendar(Item("a", Monday), null, Item("b", Monday)));
@@ -88,6 +112,7 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Equal(new[] { "a" }, Subjects(result));
             Assert.True(result.Interrupted);
             Assert.False(result.Complete);
+            Assert.Equal(Monday, result.CutAt);
         }
 
         [Fact]
@@ -102,12 +127,13 @@ namespace OutlookAI.Tests.Services.Tools
         public void TimeLimit_StopsAndSaysSo()
         {
             var now = new DateTime(2026, 1, 1);
-            var calendar = new FakeCalendar(Item("a", Monday), Item("b", Monday), Item("c", Monday)) { OnRead = () => now += TimeSpan.FromSeconds(20) };
+            var calendar = new FakeCalendar(Item("a", Monday), Item("b", Monday.AddHours(3)), Item("c", Monday.AddHours(5))) { OnRead = () => now += TimeSpan.FromSeconds(20) };
 
             var result = Read(calendar, clock: () => now);
 
             Assert.True(result.TimedOut);
             Assert.False(result.Complete);
+            Assert.Equal(Monday.AddHours(3), result.CutAt);
             Assert.Equal(new[] { "a", "b" }, Subjects(result));
         }
 
@@ -132,7 +158,11 @@ namespace OutlookAI.Tests.Services.Tools
             public DateTime From, To;
             public bool WithAttendees;
 
-            public string Name(bool openInOutlook) => "Calendar";
+            public string Describe(bool openInOutlook, out bool empty)
+            {
+                empty = _items.Length == 0;
+                return "Calendar in jane@example.com";
+            }
 
             public IEnumerable<Appointment> Read(bool openInOutlook, DateTime from, DateTime to, bool withAttendees)
             {

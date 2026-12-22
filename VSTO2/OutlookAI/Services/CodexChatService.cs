@@ -88,6 +88,8 @@ namespace OutlookAI.Services
             if (sink == null) sink = new ChatEventSink();
 
             toolHost.BeginTurn();
+            // .NET keeps the time zone Outlook was started in, also after a move.
+            TimeZoneInfo.ClearCachedData();
             var now = Now(Clock(), TimeZoneInfo.Local);
             context.History.Add(new JObject(
                 new JProperty("type", "message"),
@@ -494,8 +496,9 @@ namespace OutlookAI.Services
         internal static string Now(DateTimeOffset now, TimeZoneInfo zone)
             => "Current date and time: "
                 + now.ToString("dddd, MMMM d, yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)
-                + " (UTC" + now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture) + ", " + zone.Id + "). "
-                + "Work out days such as \"today\" or \"last week\" from this.";
+                + " (UTC" + now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture) + " now, Windows time zone " + zone.Id + "). "
+                + "Work out days such as \"today\" or \"last week\" from this. In the mail tools a day starts at the user's midnight: today is date_from "
+                + now.ToString("yyyy-MM-ddT00:00:00zzz", System.Globalization.CultureInfo.InvariantCulture) + ".";
 
         private JObject BuildRunTurnRequest(ConversationContext context, string now)
         {

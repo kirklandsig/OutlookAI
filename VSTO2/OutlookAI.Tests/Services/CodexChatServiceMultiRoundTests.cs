@@ -55,7 +55,8 @@ namespace OutlookAI.Tests.Services
 
                 var instructions = (string)JObject.Parse(Assert.Single(fake.RequestBodies))["instructions"];
                 Assert.StartsWith("Be brief.", instructions);
-                Assert.Contains("Tuesday, December 22, 2026, 14:05 (UTC-05:00, " + TimeZoneInfo.Local.Id + ")", instructions);
+                Assert.Contains("Tuesday, December 22, 2026, 14:05 (UTC-05:00 now, Windows time zone " + TimeZoneInfo.Local.Id + ")", instructions);
+                Assert.Contains("2026-12-22T00:00:00-05:00", instructions);
             }
         }
 

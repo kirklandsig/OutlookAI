@@ -11,6 +11,7 @@ namespace OutlookAI.Services.Tools
     public sealed class OutlookFindFreeTimeTool : IOutlookTool
     {
         private const int MaxSlots = 40;
+        private const int MaxNotCounted = 30;
 
         public string Name => "outlook_find_free_time";
 
@@ -29,11 +30,17 @@ namespace OutlookAI.Services.Tools
             var dayStart = Hour(args, "day_start", 9);
             var dayEnd = Hour(args, "day_end", 17);
             if (dayEnd <= dayStart) throw CalendarJson.Invalid("day_end must be after day_start.");
+            if (length > dayEnd - dayStart)
+                throw CalendarJson.Invalid("No day is long enough: only " + Show(dayStart) + "-" + Show(dayEnd) + " is looked at. Use a shorter duration_minutes or other hours.");
             var weekends = CalendarJson.Flag(args, "include_weekends");
+            if (!weekends && FreeTime.OnlyWeekend(query.From, query.To))
+                throw CalendarJson.Invalid("That period is a weekend. Set include_weekends to look at it.");
 
             var result = surface.ReadCalendar(query, ct);
-            var slots = FreeTime.Find(result.Appointments, query.From, query.To, dayStart, dayEnd, weekends, length)
+            var known = result.CutAt < query.To ? result.CutAt.Value : query.To;
+            var slots = FreeTime.Find(result.Appointments, query.From, known, dayStart, dayEnd, weekends, length)
                 .Take(MaxSlots + 1).ToList();
+            var notCounted = result.Appointments.Where(a => a.TakesPlace && !a.TakesTime).ToList();
             var json = new JObject(
                 new JProperty("calendar", result.Calendar),
                 new JProperty("looked_at", (weekends ? "Every day " : "Monday to Friday ")
@@ -46,6 +53,11 @@ namespace OutlookAI.Services.Tools
                     free["minutes"] = (int)(slot.End - slot.Start).TotalMinutes;
                     return free;
                 }))));
+            if (notCounted.Count > 0)
+            {
+                json["not_counted_as_busy_total"] = notCounted.Count;
+                json["not_counted_as_busy"] = new JArray(notCounted.OrderByDescending(a => a.AllDay).Take(MaxNotCounted).Select(CalendarJson.Write));
+            }
             result.WriteTo(json);
             return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
         }

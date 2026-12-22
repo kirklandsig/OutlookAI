@@ -36,8 +36,13 @@ namespace OutlookAI.Services.Tools
         public bool Private { get; set; }
         public bool Cancelled { get; set; }
 
-        /// <summary>The user can't take something else at that time.</summary>
-        public bool TakesTime => !Cancelled && Response != "declined" && ShowAs != "free" && ShowAs != "working_elsewhere";
+        public bool TakesPlace => !Cancelled && Response != "declined";
+
+        /// <summary>
+        /// The user can't take something else at that time, going by what Outlook
+        /// shows. It shows new all-day events as free, also a trial or a vacation.
+        /// </summary>
+        public bool TakesTime => TakesPlace && ShowAs != "free" && ShowAs != "working_elsewhere";
     }
 
     public sealed class AppointmentDetail
@@ -55,17 +60,27 @@ namespace OutlookAI.Services.Tools
         public int Unreadable { get; set; }
         public bool TimedOut { get; set; }
         public bool Interrupted { get; set; }
+        /// <summary>Where reading stopped early; what starts later is unknown.</summary>
+        public DateTime? CutAt { get; set; }
+        /// <summary>The text was an address, but Outlook lists attendees by name.</summary>
+        public bool SearchedByAddress { get; set; }
+        /// <summary>Someone else's calendar without a single item: probably not allowed to see them.</summary>
+        public bool NothingVisible { get; set; }
 
-        public bool Complete => Unreadable == 0 && !TimedOut && !Interrupted;
+        public bool Complete => Unreadable == 0 && !TimedOut && !Interrupted && !SearchedByAddress && !NothingVisible;
 
         internal void WriteTo(JObject json)
         {
             json["complete"] = Complete;
             if (Complete) return;
-            json["incomplete_reason"] = "Some appointments may be missing, so a time without one is not surely free: "
-                + (TimedOut ? "the time limit was reached; ask for a shorter period."
-                    : Interrupted ? "Outlook stopped reading the calendar partway; try again."
-                    : Unreadable + (Unreadable == 1 ? " appointment" : " appointments") + " could not be read.");
+            var reasons = new List<string>();
+            var cut = CutAt.HasValue ? " Nothing that starts after " + CalendarJson.Write(CutAt.Value) + " was read; ask for that part separately." : "";
+            if (TimedOut) reasons.Add("The time limit was reached." + cut);
+            if (Interrupted) reasons.Add("Outlook stopped partway." + cut);
+            if (Unreadable > 0) reasons.Add(Unreadable + (Unreadable == 1 ? " appointment" : " appointments") + " could not be read.");
+            if (SearchedByAddress) reasons.Add("Outlook lists attendees by name, not by address: search for the person's name too.");
+            if (NothingVisible) reasons.Add("Outlook shows nothing at all in this calendar. If it only shares free/busy times, its appointments can't be read here.");
+            json["incomplete_reason"] = "Some appointments may be missing, so a time without one is not surely free. " + string.Join(" ", reasons);
         }
     }
 

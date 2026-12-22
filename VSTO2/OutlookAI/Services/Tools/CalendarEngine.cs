@@ -10,7 +10,8 @@ namespace OutlookAI.Services.Tools
     /// <summary>The Outlook calendar as the engine needs it. UI thread only; may throw whatever Outlook throws.</summary>
     internal interface ICalendarReader
     {
-        string Name(bool openInOutlook);
+        /// <summary>Its name with the mailbox it is in, and whether it holds anything at all.</summary>
+        string Describe(bool openInOutlook, out bool empty);
 
         /// <summary>
         /// Every appointment that touches the period, each occurrence of a series
@@ -54,29 +55,38 @@ namespace OutlookAI.Services.Tools
 
         private IEnumerable<bool> Steps(CalendarQuery query, List<Appointment> found, CalendarResult result)
         {
-            result.Calendar = _reader.Name(query.OpenInOutlook);
+            bool empty;
+            result.Calendar = _reader.Describe(query.OpenInOutlook, out empty);
+            result.NothingVisible = empty && query.OpenInOutlook;
             yield return true;
 
-            var text = string.IsNullOrWhiteSpace(query.Text) ? null : query.Text.Trim();
+            var words = (query.Text ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            result.SearchedByAddress = query.Text != null && query.Text.Contains("@");
             var deadline = Clock() + TimeLimit;
             // A day more on each side, then exactly here: Outlook compares whole
             // minutes in its own time zone.
-            using (var appointments = _reader.Read(query.OpenInOutlook, query.From.AddDays(-1), query.To.AddDays(1), text != null).GetEnumerator())
+            using (var appointments = _reader.Read(query.OpenInOutlook, query.From.AddDays(-1), query.To.AddDays(1), words.Length > 0).GetEnumerator())
             {
                 Appointment appointment;
+                DateTime? reached = null;
                 bool any = false;
                 while (Next(appointments, any, result, out appointment))
                 {
                     any = true;
                     if (appointment == null) result.Unreadable++;
-                    else if (InPeriod(appointment, query) && Mentions(appointment, text)) found.Add(appointment);
+                    else
+                    {
+                        reached = appointment.Start;
+                        if (InPeriod(appointment, query) && Mentions(appointment, words)) found.Add(appointment);
+                    }
                     if (Clock() >= deadline)
                     {
                         result.TimedOut = true;
-                        yield break;
+                        break;
                     }
                     yield return true;
                 }
+                if (result.TimedOut || result.Interrupted) result.CutAt = reached ?? query.From;
             }
         }
 
@@ -100,8 +110,11 @@ namespace OutlookAI.Services.Tools
         private static bool InPeriod(Appointment a, CalendarQuery query)
             => a.Start < query.To && (a.End > query.From || a.Start >= query.From);
 
-        private static bool Mentions(Appointment a, string text)
-            => text == null || new[] { a.Subject, a.Location, a.Organizer, a.Attendees }
-                .Any(field => (field ?? "").IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0);
+        // Word by word: "Jane Smith" is "Smith, Jane" in many address books.
+        private static bool Mentions(Appointment a, string[] words)
+        {
+            var text = string.Join("\n", a.Subject, a.Location, a.Organizer, a.Attendees);
+            return words.All(word => text.IndexOf(word, StringComparison.CurrentCultureIgnoreCase) >= 0);
+        }
     }
 }

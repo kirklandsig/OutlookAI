@@ -33,6 +33,13 @@ namespace OutlookAI.Services.Tools
             }
         }
 
+        public static bool OnlyWeekend(DateTime from, DateTime to)
+        {
+            for (var day = from.Date; day < to; day = day.AddDays(1))
+                if (day.DayOfWeek != DayOfWeek.Saturday && day.DayOfWeek != DayOfWeek.Sunday) return false;
+            return true;
+        }
+
         private static DateTime Later(DateTime a, DateTime b) => a > b ? a : b;
         private static DateTime Earlier(DateTime a, DateTime b) => a < b ? a : b;
     }

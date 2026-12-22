@@ -176,6 +176,43 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public async Task FreeTime_NamesWhatOutlookShowsAsFree()
+        {
+            _surface.Result.Appointments = new[]
+            {
+                new Appointment { Subject = "Gym", Start = Monday.AddHours(12), End = Monday.AddHours(13), ShowAs = "free" },
+                new Appointment { Subject = "TRIAL", Start = Monday, End = Monday.AddDays(1), AllDay = true, ShowAs = "free" },
+                new Appointment { Subject = "Off", Start = Monday, End = Monday.AddDays(1), AllDay = true, ShowAs = "free", Cancelled = true },
+            };
+
+            var json = await Run(FreeTimeTool(Monday), "{'date_from':'2026-05-04','date_to':'2026-05-04','duration_minutes':60}");
+
+            Assert.Single(json["free"]);
+            Assert.Equal(new[] { "TRIAL", "Gym" }, json["not_counted_as_busy"].Select(a => (string)a["subject"]));
+            Assert.Equal(2, (int)json["not_counted_as_busy_total"]);
+        }
+
+        [Fact]
+        public async Task FreeTime_OffersNothingPastWhereReadingStopped()
+        {
+            _surface.Result.TimedOut = true;
+            _surface.Result.CutAt = Monday.AddHours(11);
+
+            var json = await Run(FreeTimeTool(Monday), "{'date_from':'2026-05-04','date_to':'2026-05-08','duration_minutes':60}");
+
+            Assert.Equal(Local(Monday.AddHours(11)), (string)Assert.Single(json["free"])["end"]);
+            Assert.Contains(Local(Monday.AddHours(11)), (string)json["incomplete_reason"]);
+        }
+
+        [Theory]
+        [InlineData("{'date_from':'2026-05-04','date_to':'2026-05-08','duration_minutes':1440}")]
+        [InlineData("{'date_from':'2026-05-09','date_to':'2026-05-10','duration_minutes':60}")]
+        public async Task FreeTime_ThatCouldNeverFit_IsAnError_NotAFullCalendar(string args)
+        {
+            Assert.Equal("invalid_arguments", (string)(await Run(FreeTimeTool(Monday), args))["error"]["code"]);
+        }
+
+        [Fact]
         public async Task FreeTime_LongPeriods_AreCutAndSaidToBe()
         {
             var json = await Run(FreeTimeTool(Monday), "{'date_from':'2026-05-04','date_to':'2026-12-31','duration_minutes':60}");
@@ -216,6 +253,7 @@ namespace OutlookAI.Tests.Services.Tools
         [InlineData("{'subject':'Trip','start':'2026-05-04','all_day':true}", 1)]
         [InlineData("{'subject':'Trip','start':'2026-05-04','end':'2026-05-06','all_day':true}", 3)]
         [InlineData("{'subject':'Trip','start':'2026-05-04T09:00','end':'2026-05-04T17:00','all_day':true}", 1)]
+        [InlineData("{'subject':'Trip','start':'2026-05-04T00:00:00+14:00','end':'2026-05-04T23:59:00-12:00','all_day':true}", 1)]
         public async Task NewAppointment_AllDay_CoversWholeDays(string args, int days)
         {
             var json = await Run(new OutlookNewAppointmentTool(), args);
@@ -252,7 +290,23 @@ namespace OutlookAI.Tests.Services.Tools
 
             var json = await Run(new OutlookNewAppointmentTool(), "{'subject':'Webinar','start':'2026-05-04T14:00'}");
 
-            Assert.Equal(new[] { "Lunch", "webinar" }, json["already_in_calendar_then"].Select(a => (string)a["subject"]));
+            var there = json["already_in_calendar_then"];
+            Assert.Equal(new[] { "webinar", "Lunch", "Holiday" }, there["appointments"].Select(a => (string)a["subject"]));
+            Assert.Equal(3, (int)there["total"]);
+            Assert.True((bool)there["complete"]);
+        }
+
+        [Fact]
+        public async Task NewAppointment_SaysWhenTheListIsCutOrIncomplete()
+        {
+            _surface.Result.Appointments = Enumerable.Range(0, 12).Select(i => new Appointment { Subject = "a" + i, Start = Monday, End = Monday.AddDays(1) }).ToList();
+            _surface.Result.Unreadable = 1;
+
+            var there = (await Run(new OutlookNewAppointmentTool(), "{'subject':'Trip','start':'2026-05-04','all_day':true}"))["already_in_calendar_then"];
+
+            Assert.Equal(8, there["appointments"].Count());
+            Assert.Equal(12, (int)there["total"]);
+            Assert.False((bool)there["complete"]);
         }
 
         [Fact]

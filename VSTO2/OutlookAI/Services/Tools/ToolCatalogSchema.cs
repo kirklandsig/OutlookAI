@@ -72,7 +72,7 @@ namespace OutlookAI.Services.Tools
                                                               new JProperty("description","Substring match on body only."))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("current_folder","my_mailbox","all_mail","auto")),
-                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared mailboxes, archives or other data files, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("sort_order",       new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("newest","oldest")),
                                                               new JProperty("description","Default newest. Use oldest for 'first', 'earliest', or 'oldest'."))),
@@ -163,7 +163,7 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_aggregate_messages",
-                    "Group matching messages by sender, day and/or folder and return the top-N buckets of each by count. Ask for every group you need in ONE call, e.g. group_by:['sender','day','folder']: each call reads all the mail again. For the user's own statistics use scope:'my_mailbox'; use all_mail when they ask for every mailbox. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder'). total counts every matching message, including buckets beyond top_n. If complete is false, tell the user what was not covered.",
+                    "Group matching messages by sender, day and/or folder and return the top-N buckets of each by count. Ask for every group you need in ONE call, e.g. group_by:['sender','day','folder']: each call reads all the mail again. For the user's own recent statistics use scope:'my_mailbox', and say so; use all_mail for every mailbox, or for older mail that may be in an archive. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder'). total counts every matching message, including buckets beyond top_n. If complete is false, tell the user what was not covered.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("group_by")),
@@ -171,7 +171,7 @@ namespace OutlookAI.Services.Tools
                             new JProperty("scope", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("enum", new JArray("auto", "current_folder", "my_mailbox", "all_mail")),
-                                new JProperty("description", "Default auto (all mail). my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders."))),
+                                new JProperty("description", "Default auto (all mail). my_mailbox is the user's own mailbox without shared mailboxes, archives or other data files, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders."))),
                             new JProperty("folder_id", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("description", "Optional folder id; covers its subfolders too. Overrides scope when provided."))),
@@ -197,7 +197,6 @@ namespace OutlookAI.Services.Tools
                                 new JProperty("items", new JObject(
                                     new JProperty("type", "string"),
                                     new JProperty("enum", new JArray("sender", "day", "folder")))),
-                                new JProperty("minItems", 1),
                                 new JProperty("description", "How to bucket matching messages; one or more."))),
                             new JProperty("top_n", new JObject(
                                 new JProperty("type", "integer"),
@@ -283,7 +282,7 @@ namespace OutlookAI.Services.Tools
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("current_folder","my_mailbox","all_mail","auto")),
-                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared ones, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. my_mailbox is the user's own mailbox without shared mailboxes, archives or other data files, and much faster when there are many. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("folder_id",        new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Export only this folder and all its subfolders; for a whole mailbox that includes Deleted Items and Junk. Use outlook_list_folders to discover ids."))),
                             new JProperty("date_from",        new JObject(new JProperty("type","string"),
@@ -331,7 +330,7 @@ namespace OutlookAI.Services.Tools
                 BuildToolEntry("outlook_search_calendar",
                     "List the user's appointments in a period, each occurrence of a recurring one by itself. Use it for 'what's on today', 'am I free Friday at 3', 'when is the closing'. "
                     + "To look for one event without a date, search the coming year; for 'when did I last meet X' search back a year with sort_order:'latest'. "
-                    + "Notes are not searched. If complete is false, tell the user appointments may be missing.",
+                    + "Notes are not searched. For a person use their name, not their address. If complete is false, tell the user appointments may be missing.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("date_from", "date_to")),
@@ -354,7 +353,8 @@ namespace OutlookAI.Services.Tools
 
                 BuildToolEntry("outlook_find_free_time",
                     "Find the gaps in the user's calendar that are long enough, within working hours. Use this instead of working gaps out yourself. "
-                    + "Tentative appointments count as busy. It sees only the user's calendar, not other people's. If complete is false, a time may not be free after all: say so.",
+                    + "Tentative appointments count as busy. not_counted_as_busy lists what Outlook shows as free, as it does with new all-day events: always mention those next to the days you suggest, since a trial or vacation may be among them. "
+                    + "It looks at one calendar, not at those of the other attendees. If complete is false, a time may not be free after all: say so.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("date_from", "date_to", "duration_minutes")),
@@ -378,7 +378,7 @@ namespace OutlookAI.Services.Tools
                         new JProperty("required", new JArray("subject", "start")),
                         new JProperty("properties", new JObject(
                             new JProperty("subject", Text(null)),
-                            new JProperty("start", Text("ISO-8601, like 2026-05-04T14:00:00-04:00; without an offset it is the user's local time. For an all-day event the first day, like 2026-05-04.")),
+                            new JProperty("start", Text("Like 2026-05-04T14:00 for the user's own local time, or 2026-05-04T14:00:00-07:00 when the event states another time zone. For an all-day event only the first day, like 2026-05-04.")),
                             new JProperty("end", Text("Same form. For an all-day event the last day. Leave out to use duration_minutes.")),
                             new JProperty("duration_minutes", Number("Used without end. Default 30.", 1, 10080)),
                             new JProperty("all_day", new JObject(new JProperty("type", "boolean"))),
@@ -459,9 +459,9 @@ namespace OutlookAI.Services.Tools
             return arr;
         }
 
-        private const string CalendarFrom = "First day or time, ISO-8601, like 2026-05-04 or 2026-05-04T13:00:00-04:00; without an offset it is the user's local time.";
-        private const string CalendarTo = "Last day (included) like 2026-05-08, or an end time.";
-        private const string CalendarChoice = "default is the user's own calendar. open_in_outlook is the calendar open in Outlook's main window, for example a shared one.";
+        private const string CalendarFrom = "First day or time, ISO-8601, like 2026-05-04 or 2026-05-04T13:00:00-04:00; for the user's own local time leave the offset out, since it changes with daylight saving time.";
+        private const string CalendarTo = "Last day (included) like 2026-05-08, or an end time. For the user's own times leave the offset out.";
+        private const string CalendarChoice = "default is the user's own calendar. open_in_outlook is the calendar open in Outlook's main window, for example a shared one; the result says in which mailbox it is, so name that in your answer.";
 
         private static JObject Text(string description) => Field("string", description);
 

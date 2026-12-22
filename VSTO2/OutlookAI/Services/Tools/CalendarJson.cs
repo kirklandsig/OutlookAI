@@ -26,6 +26,13 @@ namespace OutlookAI.Services.Tools
             return wholeDay && !match.Groups["time"].Success ? local.AddDays(1) : local;
         }
 
+        /// <summary>The date as written: an all-day event has no time zone.</summary>
+        public static DateTime Date(JObject args, string name)
+        {
+            Time(args, name); // refuses what isn't a date
+            return DateTime.ParseExact(((string)args[name]).Trim().Substring(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
         public static bool Has(JObject args, string name)
             => args[name] != null && args[name].Type != JTokenType.Null && (args[name].Type != JTokenType.String || ((string)args[name]).Trim().Length > 0);
 

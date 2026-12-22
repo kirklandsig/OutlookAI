@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/kirklandsig/OutlookAI)](https://github.com/kirklandsig/OutlookAI/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-1170%2F1170-brightgreen)](#contributing)
+[![Tests](https://img.shields.io/badge/tests-1243%2F1243-brightgreen)](#contributing)
 
 The free open-source alternative to **GPT for Outlook**, **Mailbutler**,
 **Lavender**, **Compose AI**, **OtterMail**, **Boomerang Respondable**,
@@ -134,8 +134,11 @@ details filled in, and the answer names what is already in your calendar then.
 
 - Nothing is in your calendar until you press **Save & Close**. The assistant
   can't change or delete appointments, and invites nobody.
+- Free time goes by what Outlook shows. New all-day events are shown as free
+  there, so they don't block a day; the answer lists them next to it.
 - It reads your own calendar. To ask about a shared one, open that calendar in
-  Outlook first and say so.
+  Outlook first and say so. The answer names the mailbox it looked in. A
+  calendar that only shares free/busy times can't be read.
 - Appointments, including private ones, are sent to ChatGPT when a question
   needs them, the same way email text is. The search covers subject, place,
   organizer and attendees, not the notes.
@@ -534,7 +537,7 @@ $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=OutlookAI d
   "VSTO2\OutlookAI.sln" /restore /p:RestorePackagesConfig=true /p:Configuration=Debug `
   /p:Platform="Any CPU" /p:ManifestCertificateThumbprint=$($cert.Thumbprint)
 
-# Test (1170 tests, all passing)
+# Test (1243 tests, all passing)
 & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" `
   "VSTO2\OutlookAI.Tests\bin\Debug\net472\OutlookAI.Tests.dll"
 

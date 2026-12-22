@@ -60,6 +60,13 @@ namespace OutlookAI.Tests.Services.Tools
         }
 
         [Fact]
+        public void OnlyWeekend_IsTrueForSaturdayAndSunday()
+        {
+            Assert.True(FreeTime.OnlyWeekend(Monday.AddDays(5), Monday.AddDays(7)));
+            Assert.False(FreeTime.OnlyWeekend(Monday.AddDays(5), Monday.AddDays(8)));
+        }
+
+        [Fact]
         public void StartsNoEarlierThanAsked()
             => Assert.Equal("041415-1700", Find(new Appointment[0], from: 14.25));
     }

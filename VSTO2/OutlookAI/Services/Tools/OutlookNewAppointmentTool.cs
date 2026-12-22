@@ -12,7 +12,7 @@ namespace OutlookAI.Services.Tools
     /// </summary>
     public sealed class OutlookNewAppointmentTool : IOutlookTool
     {
-        private const int MaxOverlaps = 5;
+        private const int MaxOverlaps = 8;
 
         public string Name => "outlook_new_appointment";
 
@@ -35,10 +35,14 @@ namespace OutlookAI.Services.Tools
             try
             {
                 var there = surface.ReadCalendar(new CalendarQuery { From = appointment.Start, To = appointment.End }, ct);
-                var overlaps = there.Appointments
-                    .Where(a => a.TakesTime || string.Equals(a.Subject.Trim(), appointment.Subject, StringComparison.CurrentCultureIgnoreCase))
-                    .Take(MaxOverlaps).Select(CalendarJson.Write).ToList();
-                return overlaps.Count > 0 || there.Complete ? (JToken)new JArray(overlaps) : "unknown: the calendar could not be read completely";
+                Func<Appointment, bool> same = a => string.Equals(a.Subject.Trim(), appointment.Subject, StringComparison.CurrentCultureIgnoreCase);
+                var overlaps = there.Appointments.Where(a => a.TakesPlace || same(a))
+                    .OrderByDescending(same).ThenByDescending(a => a.TakesTime).ToList();
+                var json = new JObject(
+                    new JProperty("total", overlaps.Count),
+                    new JProperty("appointments", new JArray(overlaps.Take(MaxOverlaps).Select(CalendarJson.Write))));
+                there.WriteTo(json);
+                return json;
             }
             catch (MailAccessException ex) { return "unknown: " + ex.Message; }
         }
@@ -48,11 +52,10 @@ namespace OutlookAI.Services.Tools
             var subject = CalendarJson.Text(args, "subject");
             if (subject == null) throw CalendarJson.Invalid("subject is required.");
             var allDay = CalendarJson.Flag(args, "all_day");
-            var start = CalendarJson.Time(args, "start");
-            if (allDay) start = start.Date;
+            var start = allDay ? CalendarJson.Date(args, "start") : CalendarJson.Time(args, "start");
 
             DateTime end;
-            if (CalendarJson.Has(args, "end")) end = allDay ? CalendarJson.Time(args, "end").Date.AddDays(1) : CalendarJson.Time(args, "end");
+            if (CalendarJson.Has(args, "end")) end = allDay ? CalendarJson.Date(args, "end").AddDays(1) : CalendarJson.Time(args, "end");
             else end = allDay ? start.AddDays(1) : start.AddMinutes(CalendarJson.Number(args, "duration_minutes", 30, 1, 7 * 24 * 60));
             if (end <= start) throw CalendarJson.Invalid("end must be after start.");
 
