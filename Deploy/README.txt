@@ -251,6 +251,12 @@ everyone reopens Outlook when it finishes. Updates keep
 C:\Program Files\OutlookAI\config.xml and the Settings in
 C:\ProgramData\OutlookAI.
 
+The installer copies the new version to C:\Program Files\OutlookAI.new and
+checks it before it closes Outlook or changes anything. The version it
+replaces waits in C:\Program Files\OutlookAI.old until the install is done,
+and comes back if the new one can't be put in place. If a run is cut short
+(power loss, closed window), run the installer again.
+
 The updater needs HTTPS access to api.github.com, github.com and the
 *.githubusercontent.com hosts GitHub redirects release downloads to.
 Downloads go to %LOCALAPPDATA%\OutlookAI\Updates\<tag>\ and each attempt
@@ -391,9 +397,19 @@ PDF export fails with HRESULT 0x8007139F:
     persist, delete that folder and retry.
 
 Search takes very long on large mailboxes:
-  - The current build caps interactive broad all-mail scans at 200
-    folders and early-stops once enough candidates have been collected.
-    See VSTO2\OutlookAI\Services\Tools\SearchFallbackBudget.cs.
+  - A search covers every mail folder of every mailbox in the profile and
+    stops after 60 seconds, saying which part it did not reach. Counts,
+    statistics and Excel exports have no limit; Stop ends them.
+  - Deleted Items, Junk, Drafts and Outlook's own technical folders are
+    left out unless that folder or its whole mailbox is picked.
+  - The first search for a question lists every folder, so folders made just
+    before are found; further searches for the same question reuse the list.
+  - A sender, a date range or a folder makes a search much faster. A search
+    on body text alone has to read every message.
+  - Each scan writes one line of timings (no search terms or subjects) to
+    C:\Users\<user>\AppData\Local\OutlookAI\trace.log, marked
+    "(MailQuery)". The file starts over whenever Outlook starts. Send those
+    lines when reporting a slow search.
 
 
 UNINSTALL

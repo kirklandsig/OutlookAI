@@ -76,15 +76,15 @@ namespace OutlookAI.TaskPane
                     var marshaller = Globals.ThisAddIn?.OutlookMarshaller;
                     var ids = Globals.ThisAddIn?.IdResolver;
                     var app = Globals.ThisAddIn?.Application;
-                    var runner = Globals.ThisAddIn?.AdvancedSearchRunner;
+                    var folders = Globals.ThisAddIn?.MailFolders;
                     var classifier = Globals.ThisAddIn?.FolderClassifier;
                     TraceLog.Write("Services: marshaller=" + (marshaller != null) + " ids=" + (ids != null)
-                        + " app=" + (app != null) + " runner=" + (runner != null), "AITaskPane");
-                    if (marshaller != null && ids != null && app != null && runner != null)
+                        + " app=" + (app != null) + " folders=" + (folders != null), "AITaskPane");
+                    if (marshaller != null && ids != null && app != null && folders != null)
                     {
                         _surface = new LiveOutlookSurface(app, marshaller, ids,
                             composeInspector: inspector, explorer: null,
-                            runner: runner, classifier: classifier);
+                            folderCache: folders, classifier: classifier);
                         _toolHost = new OutlookToolHost(_surface, Config.WriteToolsEnabled);
                         TraceLog.Write("surface + toolHost constructed", "AITaskPane");
                     }
@@ -601,21 +601,23 @@ namespace OutlookAI.TaskPane
         private sealed class NullSurface : IOutlookSurface
         {
             public ComposeStateResult GetCurrentComposeState(bool includeFullBody) => new ComposeStateResult();
-            public IReadOnlyList<FolderResult> ListFolders() => new FolderResult[0];
+            public void BeginTurn() { }
+            public FolderListResult ListFolders(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new FolderListResult();
             public SearchResult SearchMessages(SearchMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new SearchResult();
             public MessageDetail ReadMessage(string messageId, bool includeFullBody) => null;
             public IReadOnlyList<MessageDetail> ReadMessages(string[] ids, bool includeBody, int maxItems, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new MessageDetail[0];
-            public int CountMessages(SearchMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => 0;
-            public IReadOnlyList<AggregationBucket> AggregateMessages(AggregateMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new AggregationBucket[0];
-            public IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads) => new ThreadSummary[0];
+            public CountResult CountMessages(SearchMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new CountResult();
+            public AggregationResult AggregateMessages(AggregateMessagesArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new AggregationResult();
+            public RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => new RecentThreadsResult();
             public FileSavedResult ExportExcel(ExportExcelArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
             public FileSavedResult ExportPdf(ExportPdfArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
-            public CreatedDraft CreateDraft(CreateDraftArgs args) => null;
+            public CreatedDraft CreateDraft(CreateDraftArgs args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => null;
             public CurrentSelectionResult GetCurrentSelection(bool includeFullBodies, int maxItems)
                 => new CurrentSelectionResult { Folder = "", FolderId = "", Count = 0, Messages = new MessageDetail[0] };
-            public void MarkAsRead(string messageId, bool read) { }
-            public void FlagMessage(string messageId, string flag) { }
-            public void SetCategory(string messageId, string category) { }
+            public void MarkAsRead(string messageId, bool read, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            public void FlagMessage(string messageId, string flag, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            public void SetCategory(string messageId, string category, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) => throw NotConnected();
+            private static MailAccessException NotConnected() => new MailAccessException("mailbox_unavailable", "This pane is not connected to Outlook.");
         }
 
         private void InvokeOnUI(Action action)
@@ -716,6 +718,11 @@ namespace OutlookAI.TaskPane
 
         private bool SetEmailBody(string text)
         {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowStatus("There is no text to replace the email with.", true);
+                return false;
+            }
             try
             {
                 var inspector = Globals.ThisAddIn.Application.ActiveInspector();

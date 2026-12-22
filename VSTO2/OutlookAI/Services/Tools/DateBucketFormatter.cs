@@ -4,11 +4,9 @@ using System.Globalization;
 namespace OutlookAI.Services.Tools
 {
     /// <summary>
-    /// Produces a stable bucket key for messages grouped by calendar day
-    /// (UTC). Outlook's ReceivedTime arrives as a local DateTime which
-    /// our ToOffset wrapper turns into a DateTimeOffset; this helper
-    /// normalizes to UTC, takes the date component, and formats as
-    /// ISO-8601 (yyyy-MM-dd) so buckets sort lexically.
+    /// Bucket key for messages grouped by calendar day: the day of the time
+    /// as given, which for received times is the user's local day. ISO-8601
+    /// (yyyy-MM-dd), so buckets sort lexically.
     /// </summary>
     public static class DateBucketFormatter
     {
@@ -17,7 +15,7 @@ namespace OutlookAI.Services.Tools
         public static string Format(DateTimeOffset receivedAt)
         {
             if (receivedAt == DateTimeOffset.MinValue) return UnknownDate;
-            return receivedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return receivedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
     }
 }

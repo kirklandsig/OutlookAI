@@ -18,6 +18,9 @@ namespace OutlookAI.Tests.Helpers
 
         public List<CallEntry> Calls { get; } = new List<CallEntry>();
 
+        public int Turns { get; private set; }
+        public void BeginTurn() => Turns++;
+
         public void Queue(string name, string responseJson) =>
             _scripted.Enqueue(new ScriptedEntry(name, responseJson, throwException: null));
 

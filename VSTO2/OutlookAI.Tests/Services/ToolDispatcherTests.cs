@@ -56,6 +56,21 @@ namespace OutlookAI.Tests.Services
             Assert.Contains("kaboom", result);
         }
 
+        private sealed class UnreachableTool : IOutlookTool
+        {
+            public string Name => "outlook_unreachable";
+            public Task<string> ExecuteAsync(string argsJson, IOutlookSurface surface, CancellationToken ct)
+                => throw new MailAccessException("folder_not_found", "gone");
+        }
+
+        [Fact]
+        public async Task DispatchAsync_MailAccessFailure_KeepsItsOwnCode()
+        {
+            var d = new ToolDispatcher(new IOutlookTool[] { new UnreachableTool() }, surface: null);
+            var result = await d.DispatchAsync("outlook_unreachable", "{}", CancellationToken.None);
+            Assert.Contains("\"code\":\"folder_not_found\"", result);
+        }
+
         [Fact]
         public async Task DispatchAsync_AcceptsEmptyArgsJson()
         {

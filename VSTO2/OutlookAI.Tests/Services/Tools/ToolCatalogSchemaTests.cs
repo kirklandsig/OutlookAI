@@ -106,7 +106,7 @@ namespace OutlookAI.Tests.Services.Tools
 
             Assert.NotNull(props["to"]);
             Assert.Equal("string", (string)props["to"]["type"]);
-            Assert.Contains("recipient substring", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("recipient display name", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
             Assert.Contains("separate precise searches", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
             Assert.Contains("messages I sent to Susan about servers", desc);
             Assert.Contains("to:'Susan'", desc);
@@ -191,7 +191,7 @@ namespace OutlookAI.Tests.Services.Tools
 
             Assert.NotNull(props["to"]);
             Assert.Equal("string", (string)props["to"]["type"]);
-            Assert.Contains("recipient substring", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("recipient display name", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
             Assert.Contains("separate precise searches", (string)props["to"]["description"], System.StringComparison.OrdinalIgnoreCase);
             Assert.NotNull(props["scope"]);
             Assert.NotNull(props["read_status"]);

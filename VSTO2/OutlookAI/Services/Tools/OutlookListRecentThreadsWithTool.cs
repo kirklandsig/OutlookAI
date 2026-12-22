@@ -26,15 +26,16 @@ namespace OutlookAI.Services.Tools
             if (maxThreads < 1) maxThreads = 1;
             if (maxThreads > 20) maxThreads = 20;
 
-            var threads = surface.ListRecentThreadsWith(recipient, maxThreads) ?? new ThreadSummary[0];
+            var threads = surface.ListRecentThreadsWith(recipient, maxThreads, ct) ?? new RecentThreadsResult();
             var json = new JObject(
-                new JProperty("threads", new JArray(threads.Select(t =>
+                new JProperty("threads", new JArray(threads.Threads.Select(t =>
                     new JObject(
                         new JProperty("thread_topic", t.ThreadTopic ?? ""),
                         new JProperty("last_message_at", t.LastMessageAt.ToString("o")),
                         new JProperty("message_count", t.MessageCount),
                         new JProperty("snippet", t.Snippet ?? ""),
                         new JProperty("thread_id", t.ThreadId ?? ""))))));
+            threads.Coverage.WriteTo(json);
             return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
         }
 

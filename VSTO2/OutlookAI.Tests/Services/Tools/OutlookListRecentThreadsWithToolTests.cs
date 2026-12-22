@@ -39,6 +39,7 @@ namespace OutlookAI.Tests.Services.Tools
                 surface, CancellationToken.None);
             Assert.Contains("\"thread_topic\":\"Q4\"", json);
             Assert.Contains("\"thread_id\":\"t1\"", json);
+            Assert.Contains("\"complete\":true", json);
             Assert.Equal("alice@example.com", observedRecipient);
             Assert.Equal(3, observedMax);
         }
@@ -70,8 +71,8 @@ namespace OutlookAI.Tests.Services.Tools
         private sealed class Surface : MinimalSurface
         {
             public Func<string, int, IReadOnlyList<ThreadSummary>> OnList { get; set; }
-            public override IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads)
-                => OnList(recipientEmail, maxThreads);
+            public override RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, CancellationToken ct = default(CancellationToken))
+                => new RecentThreadsResult { Threads = OnList(recipientEmail, maxThreads) };
         }
     }
 }

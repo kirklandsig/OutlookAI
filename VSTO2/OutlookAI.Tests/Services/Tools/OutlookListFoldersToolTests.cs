@@ -37,10 +37,24 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Contains("\"folders\":[]", json);
         }
 
+        [Theory]
+        [InlineData(1, "\"truncated\":false")]
+        [InlineData(900, "\"truncated\":true")]
+        public async Task Execute_SaysWhenTheListIsCut(int total, string expected)
+        {
+            var surface = new Surface { Folders = new List<FolderResult> { new FolderResult { Id = "f1", Name = "Inbox" } }, Total = total };
+            var json = await new OutlookListFoldersTool().ExecuteAsync("{}", surface, CancellationToken.None);
+            Assert.Contains(expected, json);
+            Assert.Contains("\"total_folders\":" + total, json);
+            Assert.Contains("\"complete\":true", json);
+        }
+
         private sealed class Surface : MinimalSurface
         {
             public List<FolderResult> Folders { get; set; }
-            public override IReadOnlyList<FolderResult> ListFolders() => Folders;
+            public int Total { get; set; }
+            public override FolderListResult ListFolders(CancellationToken ct = default(CancellationToken))
+                => new FolderListResult { Folders = Folders, Total = Total };
         }
     }
 }

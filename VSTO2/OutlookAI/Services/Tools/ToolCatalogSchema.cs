@@ -24,7 +24,7 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_list_folders",
-                    "List the user's mail folders (max depth 6, max 200 nodes).",
+                    "List the mail folders of every mailbox, those nearest the top first (max depth 6, max 200). If truncated is true, more folders exist than are listed: do not say a folder does not exist. Ask the user to open it in Outlook, then use the folder_id from outlook_get_current_selection. If complete is false, tell the user what is missing.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("properties", new JObject()),
@@ -47,11 +47,13 @@ namespace OutlookAI.Services.Tools
                     + "(1) drop any AND filters you added beyond what the user explicitly asked for (e.g. body_contains:'quote' if they said 'quotes from X', try without it first); "
                     + "(2) move the company name from 'query' to 'from' (or vice versa) - vendors usually match 'from'; "
                     + "(3) try a compact spelling without spaces only AFTER the user's exact spelling fails (e.g. 'IT Creations' first, then 'itcreations'); "
-                    + "(4) broaden scope to all_mail if you started with auto. "
+                    + "(4) drop folder_id or scope:'current_folder' if you used one. "
                     + "Never send default false filters such as has_attachment:false or is_unread:false; use attachment_filter/read_status/flag_status/importance_filter and use 'any' when not requested. "
                     + "For 'I sent' / sent / outgoing report requests, prefer outlook_list_folders to discover Sent Items or Outbound and pass folder_id rather than scope:'all_mail' when possible. "
                     + "The result includes total_matches and truncated. If truncated is true you did NOT get all matches - the array is capped at max_results (hard cap 100). When the user wants a COMPLETE list or spreadsheet, do NOT try to raise max_results past 100; instead call outlook_export_search_results, which collects the full set server-side. "
-                    + "If you pass NO filters, the tool returns the newest 25 messages in the current folder - almost never what the user asked for. "
+                    + "If complete is false, part of the mailbox was not searched: tell the user what is missing, using incomplete_reason, and do not present the result as everything. "
+                    + "If you pass NO filters, the tool returns the newest 25 messages across all mail - almost never what the user asked for. "
+                    + "When the user names a time frame, sender or folder, pass it: Outlook checks those first, while a search on body text alone has to read every message. "
                     + "Prefer one precise call over many. After search, use outlook_read_message on the most-relevant id for full body. "
                     + "For tabular Excel exports over many messages, prefer metadata-only synthesis: the snippet field already contains the first ~200 chars of each match, so build Excel rows directly from search results and only call outlook_read_messages when a column genuinely requires full body content. Reading full bodies for 100+ messages will exceed the context window. "
                     + "When body content really is required for an Excel/PDF report over many matches, page by date window: do separate searches per quarter / month, read up to 25 bodies per window, extract rows, accumulate across turns, then call the export tool once at the end.",
@@ -63,14 +65,14 @@ namespace OutlookAI.Services.Tools
                             new JProperty("from",             new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Sender substring; matches display name OR email (case-insensitive). Example: 'Alice' or 'alice@example.com'."))),
                             new JProperty("to",               new JObject(new JProperty("type","string"),
-                                                              new JProperty("description","Recipient substring; for multiple recipients, make separate precise searches rather than concatenating names."))),
+                                                              new JProperty("description","Recipient display name (substring). Outlook lists recipients by name, so use the name rather than the email address; for multiple recipients, make separate precise searches."))),
                             new JProperty("subject_contains", new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Substring match on subject only."))),
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Substring match on body only."))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("current_folder","all_mail","auto")),
-                                                              new JProperty("description","Default auto. Use all_mail directly for 'ever', 'any email', 'anywhere', 'everything', or 'all mail'. folder_id overrides scope."))),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("sort_order",       new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("newest","oldest")),
                                                               new JProperty("description","Default newest. Use oldest for 'first', 'earliest', or 'oldest'."))),
@@ -87,7 +89,7 @@ namespace OutlookAI.Services.Tools
                                                               new JProperty("enum", new JArray("any","low","normal","high")),
                                                               new JProperty("description","Use low/normal/high only when explicitly requested; otherwise any."))),
                             new JProperty("folder_id",        new JObject(new JProperty("type","string"),
-                                                              new JProperty("description","Default: Inbox. Use outlook_list_folders to discover folder ids."))),
+                                                              new JProperty("description","Search only this folder and all its subfolders; for a whole mailbox that includes Deleted Items and Junk. Use outlook_list_folders to discover folder ids."))),
                             new JProperty("date_from",        new JObject(new JProperty("type","string"),
                                                                           new JProperty("format","date-time"),
                                                                           new JProperty("description","Inclusive lower bound, ISO-8601 UTC. For 'last week' compute 7 days ago. For 'this year' use Jan 1 of current year."))),
@@ -111,14 +113,14 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_count_messages",
-                    "Count messages matching the given filters without returning bodies. Same filter fields as outlook_search_messages; same rule: translate the user's intent into structured fields, do NOT put everything in 'query'. Examples: 'how many unread from Bob' -> {from:'Bob', read_status:'unread'}; 'how many emails this year' -> {date_from:<Jan 1 ISO>}. Empty filters => current-folder count unless scope:'all_mail'.",
+                    "Count messages matching the given filters without returning bodies. Same filter fields as outlook_search_messages; same rule: translate the user's intent into structured fields, do NOT put everything in 'query'. Examples: 'how many unread from Bob' -> {from:'Bob', read_status:'unread'}; 'how many emails this year' -> {date_from:<Jan 1 ISO>}. Without filters it counts all mail; pass scope:'current_folder' or folder_id (which includes subfolders) for less. If complete is false the count is a minimum: say so and why.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("properties", new JObject(
                             new JProperty("query",            new JObject(new JProperty("type","string"))),
                             new JProperty("from",             new JObject(new JProperty("type","string"))),
                             new JProperty("to",               new JObject(new JProperty("type","string"),
-                                                              new JProperty("description","Recipient substring; for multiple recipients, make separate precise searches rather than concatenating names."))),
+                                                              new JProperty("description","Recipient display name (substring). Outlook lists recipients by name, so use the name rather than the email address; for multiple recipients, make separate precise searches."))),
                             new JProperty("subject_contains", new JObject(new JProperty("type","string"))),
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
@@ -161,7 +163,7 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_aggregate_messages",
-                    "Group matching messages by sender, day, or folder and return the top-N buckets by count. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder').",
+                    "Group matching messages by sender, day, or folder and return the top-N buckets by count. Use this instead of calling outlook_count_messages many times when the user wants statistics ('top 10 senders this month', 'busiest days last week', 'breakdown by folder'). total counts every matching message, including buckets beyond top_n. If complete is false, tell the user what was not covered.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("group_by")),
@@ -169,18 +171,18 @@ namespace OutlookAI.Services.Tools
                             new JProperty("scope", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("enum", new JArray("auto", "current_folder", "all_mail")),
-                                new JProperty("description", "Default auto."))),
+                                new JProperty("description", "Default auto (all mail). current_folder is the folder open in Outlook, without its subfolders."))),
                             new JProperty("folder_id", new JObject(
                                 new JProperty("type", "string"),
-                                new JProperty("description", "Optional explicit folder id. Overrides scope when provided."))),
+                                new JProperty("description", "Optional folder id; covers its subfolders too. Overrides scope when provided."))),
                             new JProperty("date_from", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("format", "date-time"),
-                                new JProperty("description", "Optional lower bound on ReceivedTime."))),
+                                new JProperty("description", "Optional inclusive lower bound on ReceivedTime, ISO-8601 UTC."))),
                             new JProperty("date_to", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("format", "date-time"),
-                                new JProperty("description", "Optional upper bound on ReceivedTime."))),
+                                new JProperty("description", "Optional exclusive upper bound on ReceivedTime, ISO-8601 UTC."))),
                             new JProperty("from", new JObject(
                                 new JProperty("type", "string"),
                                 new JProperty("description", "Optional sender name or email substring."))),
@@ -264,7 +266,7 @@ namespace OutlookAI.Services.Tools
                     + "Unlike calling outlook_search_messages then outlook_export_excel (which caps at 100 results and silently drops the rest), this tool counts the true total and collects up to the ceiling server-side in one call, then reports how many it exported vs the true total. "
                     + "Pass the SAME filter fields as outlook_search_messages (from, to, query, subject_contains, body_contains, scope, date_from, date_to, folder_id) plus a 'columns' array choosing from: subject, from, to, received_at, snippet, has_attachments, folder. Columns default to received_at/from/to/subject/snippet when omitted. "
                     + "This tool projects only those mechanical fields (it does NOT read full bodies and cannot summarize or synthesize). For a report that needs per-message AI summaries, instead page outlook_search_messages by date window, read up to 25 bodies per window, accumulate, and call outlook_export_pdf once. "
-                    + "If the result says truncated:true, tell the user you exported N of M and suggest narrowing the date range to capture the rest.",
+                    + "If the result says truncated:true, tell the user you exported N of M and suggest narrowing the date range to capture the rest. If it says complete:false, also tell them which part of the mailbox could not be read (incomplete_reason): the file is missing those messages.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("properties", new JObject(
@@ -273,14 +275,14 @@ namespace OutlookAI.Services.Tools
                             new JProperty("from",             new JObject(new JProperty("type","string"),
                                                               new JProperty("description","Sender substring; matches display name OR email (case-insensitive)."))),
                             new JProperty("to",               new JObject(new JProperty("type","string"),
-                                                              new JProperty("description","Recipient substring."))),
+                                                              new JProperty("description","Recipient display name (substring). Outlook lists recipients by name, so use the name rather than the email address."))),
                             new JProperty("subject_contains", new JObject(new JProperty("type","string"))),
                             new JProperty("body_contains",    new JObject(new JProperty("type","string"))),
                             new JProperty("scope",            new JObject(new JProperty("type","string"),
                                                               new JProperty("enum", new JArray("current_folder","all_mail","auto")),
-                                                              new JProperty("description","Default auto. Use all_mail for 'ever'/'any'/'everything'. folder_id overrides scope."))),
+                                                              new JProperty("description","Default auto, which searches all mail in every mailbox except system folders such as Deleted Items and Junk. current_folder is the folder open in Outlook, without its subfolders. folder_id overrides scope."))),
                             new JProperty("folder_id",        new JObject(new JProperty("type","string"),
-                                                              new JProperty("description","Use outlook_list_folders to discover ids."))),
+                                                              new JProperty("description","Export only this folder and all its subfolders; for a whole mailbox that includes Deleted Items and Junk. Use outlook_list_folders to discover ids."))),
                             new JProperty("date_from",        new JObject(new JProperty("type","string"),
                                                               new JProperty("format","date-time"),
                                                               new JProperty("description","Inclusive lower bound, ISO-8601 UTC."))),
@@ -311,12 +313,13 @@ namespace OutlookAI.Services.Tools
                         new JProperty("additionalProperties", false))),
 
                 BuildToolEntry("outlook_list_recent_threads_with",
-                    "List the most recent conversation threads involving a specific recipient (Inbox + Sent), grouped by ConversationID.",
+                    "List the most recent conversation threads with one person (Inbox + Sent), grouped by ConversationID. If complete is false, tell the user what may be missing.",
                     new JObject(
                         new JProperty("type", "object"),
                         new JProperty("required", new JArray("recipient_email")),
                         new JProperty("properties", new JObject(
-                            new JProperty("recipient_email", new JObject(new JProperty("type","string"))),
+                            new JProperty("recipient_email", new JObject(new JProperty("type","string"),
+                                                                         new JProperty("description","The person's display name as Outlook shows it, or their email address. Mail sent to them is matched by display name, so the name finds more."))),
                             new JProperty("max_threads", new JObject(new JProperty("type","integer"),
                                                                      new JProperty("minimum",1),
                                                                      new JProperty("maximum",20))))),

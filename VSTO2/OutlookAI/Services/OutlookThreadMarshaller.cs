@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using OutlookAI.Diagnostics;
 
 namespace OutlookAI.Services
 {
@@ -85,7 +84,6 @@ namespace OutlookAI.Services
             // thread, Post+wait would deadlock. Invoke synchronously instead.
             if (IsOnTargetContext())
             {
-                TraceLog.Write("RunAsync reentrant branch (sync invoke)", "Marshaller");
                 var tcsSync = new TaskCompletionSource<bool>();
                 try { action(); tcsSync.TrySetResult(true); }
                 catch (Exception ex) { tcsSync.TrySetException(ex); }
@@ -93,11 +91,9 @@ namespace OutlookAI.Services
             }
             SynchronizationContext ctx;
             lock (_lock) ctx = _context;
-            TraceLog.Write("RunAsync posting (off-thread caller) to " + ctx?.GetType().Name + " hash=" + ctx?.GetHashCode(), "Marshaller");
             var tcs = new TaskCompletionSource<bool>();
             ctx.Post(_ =>
             {
-                TraceLog.Write("RunAsync posted action running on T" + Thread.CurrentThread.ManagedThreadId, "Marshaller");
                 if (cancellationToken.IsCancellationRequested)
                 {
                     tcs.TrySetCanceled(cancellationToken);
@@ -116,7 +112,6 @@ namespace OutlookAI.Services
             // See reentrancy comment in the non-generic overload above.
             if (IsOnTargetContext())
             {
-                TraceLog.Write("RunAsync<T> reentrant branch (sync invoke)", "Marshaller");
                 var tcsSync = new TaskCompletionSource<T>();
                 try { tcsSync.TrySetResult(func()); }
                 catch (Exception ex) { tcsSync.TrySetException(ex); }
@@ -124,11 +119,9 @@ namespace OutlookAI.Services
             }
             SynchronizationContext ctx;
             lock (_lock) ctx = _context;
-            TraceLog.Write("RunAsync<T> posting (off-thread caller) to " + ctx?.GetType().Name + " hash=" + ctx?.GetHashCode(), "Marshaller");
             var tcs = new TaskCompletionSource<T>();
             ctx.Post(_ =>
             {
-                TraceLog.Write("RunAsync<T> posted action running on T" + Thread.CurrentThread.ManagedThreadId, "Marshaller");
                 if (cancellationToken.IsCancellationRequested)
                 {
                     tcs.TrySetCanceled(cancellationToken);

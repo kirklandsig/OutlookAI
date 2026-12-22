@@ -202,12 +202,44 @@ namespace OutlookAI.Tests.Services.Tools
             Assert.Single((Newtonsoft.Json.Linq.JArray)obj["messages"]);
         }
 
+        [Theory]
+        [InlineData("2026-05-01T04:00:00Z")]
+        [InlineData("2026-05-01T04:00:00+00:00")]
+        [InlineData("2026-05-01T00:00:00-04:00")]
+        public async Task Dispatch_KeepsTheInstantOfADateWithAnOffset(string date)
+        {
+            SearchMessagesArgs observed = null;
+            var surface = new Surface { OnSearch = a => { observed = a; return new MessageSummary[0]; } };
+            var dispatcher = new OutlookAI.Services.ToolDispatcher(new IOutlookTool[] { new OutlookSearchMessagesTool() }, surface);
+
+            await dispatcher.DispatchAsync("outlook_search_messages", "{\"date_from\":\"" + date + "\"}", CancellationToken.None);
+
+            Assert.Equal(new DateTimeOffset(2026, 5, 1, 4, 0, 0, TimeSpan.Zero), observed.DateFrom);
+        }
+
+        [Fact]
+        public async Task Execute_ReportsWhetherEverythingWasSearched()
+        {
+            var surface = new Surface { OnSearch = _ => new MessageSummary[0] };
+            var complete = Newtonsoft.Json.Linq.JObject.Parse(
+                await new OutlookSearchMessagesTool().ExecuteAsync("{}", surface, CancellationToken.None));
+            surface.Coverage.AddUnreadable("Archive");
+            var partial = Newtonsoft.Json.Linq.JObject.Parse(
+                await new OutlookSearchMessagesTool().ExecuteAsync("{}", surface, CancellationToken.None));
+
+            Assert.True((bool)complete["complete"]);
+            Assert.Null(complete["incomplete_reason"]);
+            Assert.False((bool)partial["complete"]);
+            Assert.Contains("Archive", (string)partial["incomplete_reason"]);
+        }
+
         private sealed class Surface : MinimalSurface
         {
             public Func<SearchMessagesArgs, IReadOnlyList<MessageSummary>> OnSearch { get; set; }
             public Func<SearchMessagesArgs, CancellationToken, IReadOnlyList<MessageSummary>> OnSearchWithCt { get; set; }
             public int? TotalMatchesOverride { get; set; }
             public CancellationToken LastCt { get; private set; }
+            public MailScanCoverage Coverage { get; } = new MailScanCoverage();
             public override SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken))
             {
                 LastCt = ct;
@@ -218,6 +250,7 @@ namespace OutlookAI.Tests.Services.Tools
                     Messages = list,
                     TotalMatches = TotalMatchesOverride ?? list.Count,
                     Truncated = TotalMatchesOverride.HasValue && TotalMatchesOverride.Value > list.Count,
+                    Coverage = Coverage,
                 };
             }
         }

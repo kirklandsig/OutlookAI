@@ -5,6 +5,17 @@ namespace OutlookAI.Tests.Services.Variants
 {
     public class VariantParserTests
     {
+        // Replace with an empty variant would blank the user's email.
+        [Fact]
+        public void Parse_SkipsVariantsWithoutABody()
+        {
+            var variants = new VariantParser().Parse(
+                "{\"variants\":[{\"tone\":\"Formal\"},{\"tone\":\"Formal\",\"body\":\"  \\n\"},"
+                + "{\"tone\":\"Formal\",\"body\":null},\"text\",{\"tone\":\"Formal\",\"body\":\"Hello\"}]}");
+
+            Assert.Equal("Hello", Assert.Single(variants).Body);
+        }
+
         [Fact]
         public void Parse_WellFormedFencedJson_ReturnsVariants()
         {

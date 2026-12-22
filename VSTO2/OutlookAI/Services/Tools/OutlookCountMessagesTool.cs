@@ -18,8 +18,9 @@ namespace OutlookAI.Services.Tools
             {
                 ct.ThrowIfCancellationRequested();
                 var search = SearchMessagesArgsParser.ParseCount(argsJson);
-                var count = surface.CountMessages(search, ct);
-                var json = new JObject(new JProperty("count", count));
+                var result = surface.CountMessages(search, ct);
+                var json = new JObject(new JProperty("count", result.Count));
+                result.Coverage.WriteTo(json);
                 return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch (OperationCanceledException)

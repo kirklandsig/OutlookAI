@@ -26,7 +26,7 @@ namespace OutlookAI.Services.Tools
                 return Task.FromResult(BuildError("invalid_arguments",
                     "message_id and flag (none|todo|complete) are required"));
             }
-            surface.FlagMessage(id, flag);
+            surface.FlagMessage(id, flag, ct);
             return Task.FromResult("{\"ok\":true}");
         }
 

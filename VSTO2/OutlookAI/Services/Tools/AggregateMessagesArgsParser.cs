@@ -11,7 +11,7 @@ namespace OutlookAI.Services.Tools
 
         public static AggregateMessagesArgs Parse(string argsJson)
         {
-            var args = JObject.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+            var args = ToolArgsJson.Parse(argsJson);
             return new AggregateMessagesArgs
             {
                 Scope = EnumOrDefault(args["scope"], "auto", "auto", "current_folder", "all_mail"),

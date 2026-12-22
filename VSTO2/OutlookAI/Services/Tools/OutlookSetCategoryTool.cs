@@ -23,7 +23,7 @@ namespace OutlookAI.Services.Tools
                 return Task.FromResult(BuildError("invalid_arguments",
                     "message_id and category are required"));
             }
-            surface.SetCategory(id, category);
+            surface.SetCategory(id, category, ct);
             return Task.FromResult("{\"ok\":true}");
         }
 

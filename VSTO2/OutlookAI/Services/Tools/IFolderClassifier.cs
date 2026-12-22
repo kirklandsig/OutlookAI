@@ -4,20 +4,22 @@ using System.Collections.Generic;
 namespace OutlookAI.Services.Tools
 {
     /// <summary>
-    /// Decides whether a folder is an Outlook system / noise folder that
-    /// must never produce results for mailbox search. Centralised so both
-    /// the AdvancedSearch projection and the iterative fallback honour the
-    /// same skip rules.
+    /// Decides whether a mailbox-wide search leaves a folder out because
+    /// Outlook, not the user, fills it. The names only count where Outlook
+    /// puts those folders: a client's own "Drafts" subfolder is searched.
     /// </summary>
     public interface IFolderClassifier
     {
-        bool IsSystemFolder(string folderName, bool defaultItemTypeIsMail);
+        /// <param name="depth">1 for the folders directly under the mailbox.</param>
+        bool IsSystemFolder(string name, string parentName, int depth);
     }
 
     public sealed class FolderClassifier : IFolderClassifier
     {
-        // Real Outlook folder display names. "Junk E-mail" uses a hyphen in
-        // modern Outlook; "Junk Email" appears in older locales. Both skip.
+        // "Junk E-mail" uses a hyphen in modern Outlook; "Junk Email" appears
+        // in older ones. Folders that hold no mail ("Files", "Feeds") are not
+        // listed: every search asks for mail only, and a user may have a
+        // folder by that name.
         private static readonly HashSet<string> _systemNames =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -26,29 +28,22 @@ namespace OutlookAI.Services.Tools
                 "Junk Email",
                 "Drafts",
                 "Outbox",
-                "Sync Issues",
-                "Sync Issues (This computer only)",
-                "Conflicts",
-                "Local Failures",
-                "Server Failures",
                 "RSS Feeds",
                 "RSS Subscriptions",
                 "Conversation Action Settings",
                 "Conversation History",
                 "Quick Step Settings",
-                "News Feed",
-                "Feeds",
-                "Files",
-                "Detected Items",
-                "Working Set",
                 "Yammer Root",
             };
 
-        public bool IsSystemFolder(string folderName, bool defaultItemTypeIsMail)
+        public bool IsSystemFolder(string name, string parentName, int depth)
         {
-            if (!defaultItemTypeIsMail) return true;
-            if (string.IsNullOrWhiteSpace(folderName)) return true;
-            return _systemNames.Contains(folderName.Trim());
+            if (depth == 1) return _systemNames.Contains((name ?? "").Trim()) || IsSyncIssues(name);
+            // Conflicts, Local Failures and Server Failures.
+            return depth == 2 && IsSyncIssues(parentName);
         }
+
+        private static bool IsSyncIssues(string name)
+            => (name ?? "").Trim().StartsWith("Sync Issues", StringComparison.OrdinalIgnoreCase);
     }
 }

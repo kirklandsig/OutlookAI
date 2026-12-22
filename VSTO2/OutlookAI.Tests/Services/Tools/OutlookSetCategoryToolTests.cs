@@ -36,7 +36,7 @@ namespace OutlookAI.Tests.Services.Tools
         private sealed class Surface : MinimalSurface
         {
             public Action<string, string> OnSet { get; set; }
-            public override void SetCategory(string messageId, string category) => OnSet(messageId, category);
+            public override void SetCategory(string messageId, string category, CancellationToken ct = default(CancellationToken)) => OnSet(messageId, category);
         }
     }
 }

@@ -7,6 +7,23 @@ namespace OutlookAI.Tests.Services.Export
 {
     public class ExcelCellCoercerTests
     {
+        // "12,50" is twelve and a half in much of the world, never 1250.
+        [Theory]
+        [InlineData("1,234", 1234.0)]
+        [InlineData("1,234,567.89", 1234567.89)]
+        [InlineData("-1,234.5", -1234.5)]
+        [InlineData("1250.75", 1250.75)]
+        [InlineData("12,50", null)]
+        [InlineData("1,23,456", null)]
+        [InlineData("1.234,56", null)]
+        [InlineData("1,2345", null)]
+        public void Coerce_Commas_OnlySeparateThousands(string text, object expected)
+        {
+            Assert.Equal(expected ?? text, ExcelCellCoercer.Coerce(new JValue(text), ExcelColumnType.Number));
+            Assert.Equal(expected ?? text, ExcelCellCoercer.Coerce(new JValue(text), ExcelColumnType.Currency));
+            Assert.Equal(expected ?? "$" + text, ExcelCellCoercer.Coerce(new JValue("$" + text), ExcelColumnType.Currency));
+        }
+
         [Fact]
         public void Coerce_TextString_ReturnsRawString()
         {

@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -43,6 +43,9 @@ namespace OutlookAI.Services
         private readonly HttpClient _http;
         private readonly bool _ownsHttp;
         private bool _disposed;
+
+        /// <summary>How long an answer may send nothing at all before it counts as lost.</summary>
+        internal TimeSpan SilenceLimit { get; set; } = TimeSpan.FromMinutes(5);
 
         public CodexChatService(CodexAuthService auth)
             : this(auth, BuildDefaultHttpClient(), ownsHttp: true)
@@ -84,6 +87,7 @@ namespace OutlookAI.Services
             if (toolHost == null) throw new ArgumentNullException(nameof(toolHost));
             if (sink == null) sink = new ChatEventSink();
 
+            toolHost.BeginTurn();
             context.History.Add(new JObject(
                 new JProperty("type", "message"),
                 new JProperty("role", "user"),
@@ -113,6 +117,7 @@ namespace OutlookAI.Services
                 // mutating arguments here updates what dispatch sees.
                 var pendingByItemId = new Dictionary<string, JObject>(StringComparer.Ordinal);
                 bool roundCancelled = false;
+                string failure = null;
 
                 try
                 {
@@ -128,12 +133,11 @@ namespace OutlookAI.Services
                             body.ToString(Newtonsoft.Json.Formatting.None),
                             Encoding.UTF8, "application/json");
 
-                        using (var response = await _http.SendAsync(
-                            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                        using (var response = await SendAsync(request, cancellationToken).ConfigureAwait(false))
                         {
                             if (!response.IsSuccessStatusCode)
                             {
-                                var errorBody = await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                                var errorBody = await ResponsesStream.ReadErrorAsync(response, SilenceLimit, cancellationToken).ConfigureAwait(false);
                                 sink.OnError(errorBody);
                                 result.StopReason = StopReason.Error;
                                 result.ErrorMessage = errorBody;
@@ -141,24 +145,13 @@ namespace OutlookAI.Services
                                 return result;
                             }
 
-                            using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            using (var reader = new StreamReader(stream, Encoding.UTF8))
+                            await ResponsesStream.ReadAsync(response, (type, evt) =>
                             {
-                                string line;
-                                while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                                if (type == "response.output_text.delta")
                                 {
-                                    cancellationToken.ThrowIfCancellationRequested();
-                                    if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-                                    var payload = line.Substring(5).TrimStart();
-                                    if (payload == "[DONE]") break;
-                                    JObject evt;
-                                    try { evt = JObject.Parse(payload); } catch { continue; }
-                                    var type = (string)evt["type"];
-                                    if (type == "response.output_text.delta")
-                                    {
-                                        var d = (string)evt["delta"];
-                                        if (!string.IsNullOrEmpty(d)) { assistantText.Append(d); sink.OnTokenDelta(d); }
-                                    }
+                                    var d = (string)evt["delta"];
+                                    if (!string.IsNullOrEmpty(d)) { assistantText.Append(d); sink.OnTokenDelta(d); }
+                                }
                                 else if (type == "response.output_item.added"
                                          && (string)evt["item"]?["type"] == "function_call")
                                 {
@@ -280,21 +273,7 @@ namespace OutlookAI.Services
                                         }
                                     }
                                 }
-                                    else if (type == "response.completed")
-                                    {
-                                        break;
-                                    }
-                                    else if (type == "error")
-                                    {
-                                        var msg = (string)evt["error"]?["message"] ?? payload;
-                                        sink.OnError(msg);
-                                        result.StopReason = StopReason.Error;
-                                        result.ErrorMessage = msg;
-                                        result.AppendedItems = appended;
-                                        return result;
-                                    }
-                                }
-                            }
+                            }, SilenceLimit, cancellationToken).ConfigureAwait(false);
                         }
                     }
                 }
@@ -304,13 +283,31 @@ namespace OutlookAI.Services
                     // the cancel, then exit with StopReason.Cancelled below.
                     roundCancelled = true;
                 }
+                catch (UnfinishedAnswerException ex)
+                {
+                    failure = ex.Message;
+                }
+
+                if (failure != null)
+                {
+                    // The text so far stays in the conversation, but is not
+                    // offered as the answer, and its tool calls are not run.
+                    if (assistantText.Length > 0)
+                    {
+                        var cutOff = AssistantMessage(assistantText.ToString());
+                        context.History.Add(cutOff);
+                        appended.Add(cutOff);
+                    }
+                    sink.OnError(failure);
+                    result.StopReason = StopReason.Error;
+                    result.ErrorMessage = failure;
+                    result.AppendedItems = appended;
+                    return result;
+                }
 
                 if (assistantText.Length > 0)
                 {
-                    var assistantItem = new JObject(
-                        new JProperty("type", "message"),
-                        new JProperty("role", "assistant"),
-                        new JProperty("content", assistantText.ToString()));
+                    var assistantItem = AssistantMessage(assistantText.ToString());
                     context.History.Add(assistantItem);
                     appended.Add(assistantItem);
                     sink.OnAssistantMessageComplete(assistantText.ToString());
@@ -338,20 +335,19 @@ namespace OutlookAI.Services
                 var dispatchTasks = pendingCalls.Select(call =>
                     DispatchOneAsync(toolHost, sink, call, cancellationToken)).ToArray();
 
-                DispatchedCall[] dispatched;
                 try
                 {
-                    dispatched = await Task.WhenAll(dispatchTasks).ConfigureAwait(false);
+                    await Task.WhenAll(dispatchTasks).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
-                    result.StopReason = StopReason.Cancelled;
-                    result.AppendedItems = appended;
-                    return result;
+                    // Stopped. What finished is kept below, or the model would
+                    // not know that, say, a draft was already created.
                 }
 
-                foreach (var d in dispatched)
+                foreach (var task in dispatchTasks.Where(t => t.Status == TaskStatus.RanToCompletion))
                 {
+                    var d = task.Result;
                     context.History.Add(d.FunctionCall);
                     appended.Add(d.FunctionCall);
                     context.History.Add(d.FunctionCallOutput);
@@ -413,7 +409,7 @@ namespace OutlookAI.Services
                     ok = false;
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
@@ -456,11 +452,13 @@ namespace OutlookAI.Services
                 : args;
         }
 
+        private static readonly Regex ErrorEnvelopeStart = new Regex("^\\s*\\{\\s*\"error\"\\s*:", RegexOptions.CultureInvariant);
+
         private static bool LooksLikeErrorEnvelope(string outputJson)
         {
             // Tools follow the convention {"error":{"code":...,"message":...}}
-            // on failure. Detect cheaply without re-parsing JSON.
-            return outputJson.IndexOf("\"error\"", StringComparison.Ordinal) >= 0;
+            // on failure. Anywhere else, "error" is mail content.
+            return ErrorEnvelopeStart.IsMatch(outputJson);
         }
 
         private static string BuildErrorEnvelope(Exception ex)
@@ -482,6 +480,12 @@ namespace OutlookAI.Services
         }
 
         private const int MaxToolRounds = 16;
+        private const string NoAnswer = "ChatGPT did not answer in time. Try again.";
+
+        private static JObject AssistantMessage(string text) => new JObject(
+            new JProperty("type", "message"),
+            new JProperty("role", "assistant"),
+            new JProperty("content", text));
 
         private JObject BuildRunTurnRequest(ConversationContext context)
         {
@@ -605,38 +609,44 @@ namespace OutlookAI.Services
 
                 request.Content = new StringContent(body.ToString(Newtonsoft.Json.Formatting.None), Encoding.UTF8, "application/json");
 
-                using (var response = await _http.SendAsync(
-                    request,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken).ConfigureAwait(false))
+                using (var response = await SendAsync(request, cancellationToken).ConfigureAwait(false))
                 {
                     if (!response.IsSuccessStatusCode)
                     {
-                        var errorBody = await SafeReadAsStringAsync(response).ConfigureAwait(false);
+                        var errorBody = await ResponsesStream.ReadErrorAsync(response, SilenceLimit, cancellationToken).ConfigureAwait(false);
                         throw new CodexBackendException(
                             response.StatusCode,
                             RetryAfterOf(response),
                             "ChatGPT Codex backend error: " + (int)response.StatusCode + " " + errorBody);
                     }
 
-                    // On .NET Framework a pending read on the response stream ignores its token;
-                    // disposing the response is what ends a stream that stalls after the headers.
-                    using (cancellationToken.Register(() => response.Dispose()))
+                    var output = new StringBuilder();
+                    await ResponsesStream.ReadAsync(response, (type, evt) =>
                     {
-                        try
+                        if (type == "response.output_text.delta")
                         {
-                            using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            {
-                                return await ReadResponsesSseAsync(stream, cancellationToken).ConfigureAwait(false);
-                            }
+                            output.Append((string)evt["delta"]);
                         }
-                        catch (Exception ex) when (cancellationToken.IsCancellationRequested
-                            && (ex is ObjectDisposedException || ex is IOException || ex is WebException))
+                        else if (type == "response.output_text.done" && !string.IsNullOrEmpty((string)evt["text"]))
                         {
-                            throw new OperationCanceledException(cancellationToken);
+                            // The final text replaces the pieces.
+                            output.Clear().Append((string)evt["text"]);
                         }
-                    }
+                    }, SilenceLimit, cancellationToken).ConfigureAwait(false);
+                    return output.ToString().Trim();
                 }
+            }
+        }
+
+        private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new UnfinishedAnswerException(NoAnswer, ex);
             }
         }
 
@@ -661,92 +671,6 @@ namespace OutlookAI.Services
                 new JProperty("store", false),
                 new JProperty("stream", true),
                 new JProperty("include", new JArray()));
-        }
-
-        private static async Task<string> SafeReadAsStringAsync(HttpResponseMessage response)
-        {
-            try
-            {
-                return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            }
-            catch
-            {
-                return "";
-            }
-        }
-
-        // Reads the Responses SSE stream and accumulates output text deltas.
-        // The final assistant text arrives either as a sequence of
-        // `response.output_text.delta` events ending with `response.completed`,
-        // or as a single `response.output_text.done` event with `text` set.
-        private static async Task<string> ReadResponsesSseAsync(Stream stream, CancellationToken cancellationToken)
-        {
-            var output = new StringBuilder();
-            using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 8 * 1024, leaveOpen: false))
-            {
-                string line;
-                while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    if (line.Length == 0 || !line.StartsWith("data:", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-                    var payload = line.Substring(5).TrimStart();
-                    if (payload == "[DONE]")
-                    {
-                        break;
-                    }
-
-                    JObject evt;
-                    try
-                    {
-                        evt = JObject.Parse(payload);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    var type = (string)evt["type"];
-                    if (string.IsNullOrEmpty(type))
-                    {
-                        continue;
-                    }
-
-                    if (type == "response.output_text.delta")
-                    {
-                        var delta = (string)evt["delta"];
-                        if (!string.IsNullOrEmpty(delta))
-                        {
-                            output.Append(delta);
-                        }
-                    }
-                    else if (type == "response.output_text.done")
-                    {
-                        var text = (string)evt["text"];
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            // Replace accumulated deltas with the final, canonical text.
-                            output.Length = 0;
-                            output.Append(text);
-                        }
-                    }
-                    else if (type == "response.completed")
-                    {
-                        break;
-                    }
-                    else if (type == "error")
-                    {
-                        var err = evt["error"] as JObject;
-                        var message = err != null ? (string)err["message"] : null;
-                        throw new InvalidOperationException("ChatGPT Codex backend error: " + (message ?? payload));
-                    }
-                }
-            }
-
-            return output.ToString().Trim();
         }
 
         // -------------------------------------------------------------------

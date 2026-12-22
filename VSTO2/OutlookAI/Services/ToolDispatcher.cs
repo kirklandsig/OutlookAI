@@ -39,7 +39,7 @@ namespace OutlookAI.Services
             JObject parsed;
             try
             {
-                parsed = string.IsNullOrWhiteSpace(argsJson) ? new JObject() : JObject.Parse(argsJson);
+                parsed = ToolArgsJson.Parse(argsJson);
             }
             catch (Exception ex)
             {
@@ -56,6 +56,10 @@ namespace OutlookAI.Services
             catch (OperationCanceledException)
             {
                 throw;
+            }
+            catch (MailAccessException ex)
+            {
+                return BuildError(ex.Code, ex.Message);
             }
             catch (Exception ex)
             {

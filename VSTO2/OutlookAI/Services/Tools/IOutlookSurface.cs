@@ -13,20 +13,24 @@ namespace OutlookAI.Services.Tools
     /// </summary>
     public interface IOutlookSurface
     {
+        /// <summary>A new question starts: what earlier ones left remembered may be out of date.</summary>
+        void BeginTurn();
         ComposeStateResult GetCurrentComposeState(bool includeFullBody);
-        IReadOnlyList<FolderResult> ListFolders();
+        FolderListResult ListFolders(CancellationToken ct = default(CancellationToken));
         SearchResult SearchMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken));
         MessageDetail ReadMessage(string messageId, bool includeFullBody);
         IReadOnlyList<MessageDetail> ReadMessages(string[] ids, bool includeBody, int maxItems, CancellationToken ct = default(CancellationToken));
-        int CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken));
-        IReadOnlyList<AggregationBucket> AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken));
-        IReadOnlyList<ThreadSummary> ListRecentThreadsWith(string recipientEmail, int maxThreads);
+        CountResult CountMessages(SearchMessagesArgs args, CancellationToken ct = default(CancellationToken));
+        AggregationResult AggregateMessages(AggregateMessagesArgs args, CancellationToken ct = default(CancellationToken));
+        RecentThreadsResult ListRecentThreadsWith(string recipientEmail, int maxThreads, CancellationToken ct = default(CancellationToken));
         FileSavedResult ExportExcel(ExportExcelArgs args, CancellationToken ct = default(CancellationToken));
         FileSavedResult ExportPdf(ExportPdfArgs args, CancellationToken ct = default(CancellationToken));
-        CreatedDraft CreateDraft(CreateDraftArgs args);
-        void MarkAsRead(string messageId, bool read);
-        void FlagMessage(string messageId, string flag);
-        void SetCategory(string messageId, string category);
+        CreatedDraft CreateDraft(CreateDraftArgs args, CancellationToken ct = default(CancellationToken));
+        // These return only once Outlook has saved the change and throw
+        // MailAccessException otherwise.
+        void MarkAsRead(string messageId, bool read, CancellationToken ct = default(CancellationToken));
+        void FlagMessage(string messageId, string flag, CancellationToken ct = default(CancellationToken));
+        void SetCategory(string messageId, string category, CancellationToken ct = default(CancellationToken));
         /// <summary>
         /// Returns the messages currently selected in the active Explorer.
         /// Returns empty (Count=0, Messages=empty) when the surface was
@@ -76,6 +80,14 @@ namespace OutlookAI.Services.Tools
         public int ItemCount { get; set; }
     }
 
+    public sealed class FolderListResult
+    {
+        public IReadOnlyList<FolderResult> Folders { get; set; } = new FolderResult[0];
+        /// <summary>Mail folders in the profile; more than <see cref="Folders"/> when the list is cut.</summary>
+        public int Total { get; set; }
+        public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
+    }
+
     public sealed class SearchMessagesArgs
     {
         public string Query { get; set; }
@@ -106,6 +118,13 @@ namespace OutlookAI.Services.Tools
         public string FlagStatus { get; set; } = "any";
         /// <summary>"any" | "low" | "normal" | "high"; default any.</summary>
         public string ImportanceFilter { get; set; } = "any";
+        /// <summary>False skips reading body previews when no caller shows them.</summary>
+        public bool IncludeSnippets { get; set; } = true;
+        /// <summary>
+        /// For exports: no time limit, and the folder list is read afresh
+        /// instead of reusing the one remembered from an earlier search.
+        /// </summary>
+        public bool Exhaustive { get; set; }
     }
 
     public sealed class MessageSummary
@@ -119,9 +138,7 @@ namespace OutlookAI.Services.Tools
         public bool HasAttachments { get; set; }
         /// <summary>
         /// Display name of the folder the message lives in. Populated by
-        /// <see cref="SearchResultProjector"/> from the projection input; used
-        /// by the bulk-export `folder` column. May be empty when the source
-        /// path did not carry a folder name.
+        /// <see cref="MailQueryEngine"/>; used by the bulk-export `folder` column.
         /// </summary>
         public string FolderName { get; set; }
     }
@@ -148,6 +165,12 @@ namespace OutlookAI.Services.Tools
         public int MessageCount { get; set; }
         public string Snippet { get; set; }
         public string ThreadId { get; set; }
+    }
+
+    public sealed class RecentThreadsResult
+    {
+        public IReadOnlyList<ThreadSummary> Threads { get; set; } = new ThreadSummary[0];
+        public MailScanCoverage Coverage { get; set; } = new MailScanCoverage();
     }
 
     public sealed class CreateDraftArgs

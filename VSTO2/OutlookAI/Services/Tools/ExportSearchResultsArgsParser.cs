@@ -28,12 +28,10 @@ namespace OutlookAI.Services.Tools
 
         public static ExportSearchResultsArgs Parse(string argsJson)
         {
-            var raw = string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson;
-
             JObject obj;
             try
             {
-                obj = JObject.Parse(raw);
+                obj = ToolArgsJson.Parse(argsJson);
             }
             catch (Newtonsoft.Json.JsonException ex)
             {
@@ -41,7 +39,7 @@ namespace OutlookAI.Services.Tools
             }
 
             // Reuse the existing filter parser (count shape: no max_results cap).
-            var filter = SearchMessagesArgsParser.ParseCount(raw);
+            var filter = SearchMessagesArgsParser.ParseCount(argsJson);
 
             var columns = ParseColumns(obj["columns"]);
             var filenameHint = CleanString(obj["filename_hint"]) ?? DefaultFilenameHint;

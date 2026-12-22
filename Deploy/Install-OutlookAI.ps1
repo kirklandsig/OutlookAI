@@ -32,6 +32,8 @@ $ErrorActionPreference = "Stop"
 $InstallPath        = "C:\Program Files\OutlookAI"
 $ProgramDataPath    = "C:\ProgramData\OutlookAI"
 $BackupRoot         = Join-Path $ProgramDataPath "Backups"
+$NewVersionPath     = $InstallPath + ".new"
+$OldVersionPath     = $InstallPath + ".old"
 $ConfigFilePath     = Join-Path $InstallPath "config.xml"
 $AuthFilePath       = Join-Path $ProgramDataPath "auth.json"
 # Invariant, so backup names are Gregorian whatever calendar the admin uses.
@@ -46,8 +48,8 @@ $UsersRoot          = "C:\Users"
 # AddInAlreadyInstalledException at Outlook startup if any of the following
 # point at an older or differently-located manifest than HKLM does:
 #   - HKCU\Software\Microsoft\VSTA\Solutions\<guid>          (ClickOnce subscription)
-#   - HKCU\Software\Microsoft\VSTO\SolutionMetadata\<guid>   (SolutionId â†’ addin metadata)
-#   - HKCU\Software\Microsoft\VSTO\SolutionMetadata          (URL â†’ SolutionId map values)
+#   - HKCU\Software\Microsoft\VSTO\SolutionMetadata\<guid>   (SolutionId -> addin metadata)
+#   - HKCU\Software\Microsoft\VSTO\SolutionMetadata          (URL -> SolutionId map values)
 #   - HKCU\Software\Microsoft\VSTO\Security\Inclusion\<guid> (trust list)
 #   - HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<guid> (Add/Remove Programs)
 #   - HKCU\Software\Microsoft\Office\Outlook\Addins\OutlookAI
@@ -103,8 +105,8 @@ function Clean-StaleOutlookAIRegistrations {
         }
     }
 
-    # 3) VSTO SolutionMetadata: subkeys (SolutionId â†’ addin name) and
-    #    values directly on the parent (URL â†’ SolutionId map).
+    # 3) VSTO SolutionMetadata: subkeys (SolutionId -> addin name) and
+    #    values directly on the parent (URL -> SolutionId map).
     $metaRoot = "$UserRegistryRoot\Software\Microsoft\VSTO\SolutionMetadata"
     if (Test-Path $metaRoot) {
         Get-ChildItem -Path $metaRoot -ErrorAction SilentlyContinue | ForEach-Object {
@@ -298,6 +300,85 @@ function Restore-OutlookAIConfigFile {
     }
 }
 
+# An XML file's elements that name a shipped file, whatever their namespace.
+function Get-OutlookAIManifestEntry {
+    param([string]$Manifest)
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    try { $doc.Load($Manifest) } catch { throw "$(Split-Path -Leaf $Manifest) is damaged ($($_.Exception.Message))." }
+    $doc.SelectNodes("//*[local-name()='dependentAssembly' and @codebase] | //*[local-name()='file' and @name]") | ForEach-Object {
+        $name = $_.GetAttribute("codebase")
+        if (-not $name) { $name = $_.GetAttribute("name") }
+        [pscustomobject]@{ Name = $name; Size = $_.GetAttribute("size") }
+    }
+}
+
+# Throws unless every file the release's own manifests list is in $Folder at
+# its full size. Returns the folder of the version OutlookAI.vsto points at.
+function Assert-OutlookAIPayload {
+    param([string]$Folder)
+    $application = @(Get-OutlookAIManifestEntry (Join-Path $Folder "OutlookAI.vsto"))[0]
+    if ($null -eq $application) { throw "OutlookAI.vsto does not name a version." }
+    $manifest = Join-Path $Folder $application.Name
+    $versionFolder = Split-Path -Parent $manifest
+
+    $expected = @([pscustomobject]@{ Path = $manifest; Size = $application.Size })
+    if (Test-Path -LiteralPath $manifest) {
+        $files = @(Get-OutlookAIManifestEntry $manifest)
+        if ($files.Count -eq 0) { throw "OutlookAI.dll.manifest lists no files." }
+        $expected += $files | ForEach-Object {
+            [pscustomobject]@{ Path = (Join-Path $versionFolder ($_.Name + ".deploy")); Size = $_.Size }
+        }
+    }
+    foreach ($file in $expected) {
+        $name = Split-Path -Leaf $file.Path
+        if (-not (Test-Path -LiteralPath $file.Path)) { throw "$name is missing. The download may be incomplete, or antivirus software removed the file." }
+        if ($file.Size -and (Get-Item -LiteralPath $file.Path).Length -ne [long]$file.Size) { throw "$name is damaged (wrong size)." }
+    }
+    return $versionFolder
+}
+
+# Copies the release into $To as it will be installed, and checks the copy.
+function Copy-OutlookAIPayload {
+    param([string]$From, [string]$To)
+    if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Recurse -Force }
+    New-Item -ItemType Directory -Path $To -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $From "OutlookAI.vsto") -Destination $To -Force
+    Copy-Item -LiteralPath (Join-Path $From "Application Files") -Destination $To -Recurse -Force
+    $versionFolder = Assert-OutlookAIPayload $To
+
+    # Mirror .deploy artifacts as plain DLLs at the root (mirrors v1 layout).
+    Get-ChildItem -LiteralPath $versionFolder -Filter "*.deploy" | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $To ($_.Name -replace '\.deploy$', '')) -Force
+    }
+    Copy-Item -LiteralPath (Join-Path $versionFolder "OutlookAI.dll.manifest") -Destination $To -Force
+}
+
+# One rename. Move-Item copies and deletes file by file when a rename fails
+# (a file in use), and that can't be undone.
+function Move-OutlookAIItem {
+    param([Parameter(ValueFromPipeline=$true)]$Item, [string]$To)
+    process {
+        $target = Join-Path $To $Item.Name
+        if ($Item.PSIsContainer) { [System.IO.Directory]::Move($Item.FullName, $target) }
+        else { [System.IO.File]::Move($Item.FullName, $target) }
+    }
+}
+
+# Puts the version that was set aside back. What already came in from the new
+# one goes back to $New first.
+function Restore-OutlookAIVersion {
+    param([string]$Path, [string]$New, [string]$Old)
+    if (-not (Test-Path -LiteralPath $Old)) { return }
+    New-Item -ItemType Directory -Path $Path, $New -Force | Out-Null
+    # OutlookAI.vsto last: while it is missing, the restore is unfinished.
+    Get-ChildItem -LiteralPath $Old -Force | Sort-Object { $_.Name -eq "OutlookAI.vsto" } | ForEach-Object {
+        $current = Join-Path $Path $_.Name
+        if (Test-Path -LiteralPath $current) { Get-Item -LiteralPath $current -Force | Move-OutlookAIItem -To $New }
+        $_ | Move-OutlookAIItem -To $Path
+    }
+}
+
 # Indented XML text without a declaration, the shape this file always had.
 function Format-OutlookAIConfigXml {
     param([xml]$Document)
@@ -345,6 +426,30 @@ Write-Host "Source : $SourcePath"     -ForegroundColor Gray
 Write-Host "Target : $InstallPath"    -ForegroundColor Gray
 Write-Host "Auth   : $ProgramDataPath" -ForegroundColor Gray
 Write-Host ""
+
+# --- Stage and check the new version -------------------------------------
+# Before Outlook is stopped or anything is removed, so a damaged download or
+# a full disk leaves the current version installed and working.
+Write-Host "Checking the new version..." -ForegroundColor Yellow
+if (-not (Test-Path -LiteralPath (Join-Path $InstallPath "OutlookAI.vsto"))) {
+    # An earlier run was interrupted between steps 2 and 3.
+    try {
+        Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    } catch {
+        Write-Host "ERROR: An earlier install was interrupted, and the version it set aside in $OldVersionPath can't be put back yet: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "Close Outlook for every user, then run the installer again." -ForegroundColor Red
+        exit 1
+    }
+}
+try {
+    Copy-OutlookAIPayload -From $SourcePath -To $NewVersionPath
+} catch {
+    Write-Host "ERROR: This release can't be installed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Nothing has been changed. Download the release again, then run the installer again." -ForegroundColor Red
+    Remove-Item -LiteralPath $NewVersionPath -Recurse -Force -ErrorAction SilentlyContinue
+    exit 1
+}
+Write-Host "  Done." -ForegroundColor Green
 
 # --- 0. Clean up any stale OutlookAI registrations ----------------------
 # A previous OutlookAI install (Visual Studio publish, ClickOnce setup.exe,
@@ -457,36 +562,47 @@ if (Test-Path $ConfigFilePath) {
 }
 Write-Host "  Done." -ForegroundColor Green
 
-# --- 2. Replace install directory ----------------------------------------
+# --- 2. Set the current version aside ------------------------------------
 # config.xml stays in place (step 5 changes it only when needed), so an
 # install that stops partway leaves the admin's settings where they were
-# and running the installer again keeps them.
-Write-Host "[2/10] Preparing install directory..." -ForegroundColor Yellow
-if (Test-Path $InstallPath) {
+# and running the installer again keeps them. OutlookAI.vsto goes first and
+# comes in last: a folder without it holds an unfinished swap.
+Write-Host "[2/10] Setting the current version aside..." -ForegroundColor Yellow
+if (Test-Path -LiteralPath $OldVersionPath) { Remove-Item -LiteralPath $OldVersionPath -Recurse -Force }
+New-Item -Path $InstallPath, $OldVersionPath -ItemType Directory -Force | Out-Null
+try {
     Get-ChildItem -LiteralPath $InstallPath -Force |
         Where-Object { $_.Name -ne "config.xml" } |
-        Remove-Item -Recurse -Force
+        Sort-Object { $_.Name -ne "OutlookAI.vsto" } |
+        Move-OutlookAIItem -To $OldVersionPath
+} catch {
+    $problem = $_.Exception.Message
+    Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    throw "The current version is in use and stays installed. Close Outlook for every user, then run the installer again. ($problem)"
 }
-New-Item -Path $InstallPath -ItemType Directory -Force | Out-Null
 Write-Host "  Done." -ForegroundColor Green
 
-# --- 3. Copy publish payload ---------------------------------------------
-Write-Host "[3/10] Copying files..." -ForegroundColor Yellow
-Copy-Item -Path $vstoFile -Destination $InstallPath -Force
-Copy-Item -Path $appFilesDir -Destination $InstallPath -Recurse -Force
-
-# Mirror .deploy artifacts as plain DLLs at the root (mirrors v1 layout).
-$latestVersionDir = Get-ChildItem -Path (Join-Path $InstallPath "Application Files") -Directory |
-    Sort-Object Name -Descending | Select-Object -First 1
-if ($latestVersionDir) {
-    Get-ChildItem -Path $latestVersionDir.FullName -Filter "*.deploy" | ForEach-Object {
-        $newName = $_.Name -replace '\.deploy$', ''
-        Copy-Item -Path $_.FullName -Destination (Join-Path $InstallPath $newName) -Force
+# --- 3. Move the new version in ------------------------------------------
+Write-Host "[3/10] Moving the new version in..." -ForegroundColor Yellow
+try {
+    Get-ChildItem -LiteralPath $NewVersionPath -Force |
+        Sort-Object { $_.Name -eq "OutlookAI.vsto" } |
+        Move-OutlookAIItem -To $InstallPath
+    [void](Assert-OutlookAIPayload $InstallPath)
+} catch {
+    $problem = $_.Exception.Message
+    # OutlookAI.vsto leaves first here too: without it the next run knows the
+    # previous version still has to come back.
+    try {
+        Get-ChildItem -LiteralPath $InstallPath -Force |
+            Where-Object { $_.Name -ne "config.xml" } |
+            Sort-Object { $_.Name -ne "OutlookAI.vsto" } |
+            Move-OutlookAIItem -To $NewVersionPath
+        Restore-OutlookAIVersion -Path $InstallPath -New $NewVersionPath -Old $OldVersionPath
+    } catch {
+        throw "The new version could not be put in place ($problem), and the previous one can't come back yet ($($_.Exception.Message)). Close Outlook for every user, then run the installer again: it puts the previous version back first."
     }
-    $manifestFile = Join-Path $latestVersionDir.FullName "OutlookAI.dll.manifest"
-    if (Test-Path $manifestFile) {
-        Copy-Item -Path $manifestFile -Destination $InstallPath -Force
-    }
+    throw "The new version could not be put in place, so the previous one is back. Run the installer again. ($problem)"
 }
 Write-Host "  Done." -ForegroundColor Green
 
@@ -558,19 +674,6 @@ if ($null -eq $v2Config) {
         [System.IO.File]::Move($newConfigPath, $ConfigFilePath)
         Write-Host "  Wrote $ConfigFilePath" -ForegroundColor Gray
     }
-}
-# v2.1+ release packages ship a version.json alongside Install-OutlookAI.ps1.
-# Copy it into the install dir so the in-app updater knows what is installed.
-$stagedVersionJson = Join-Path $SourcePath "version.json"
-if (Test-Path $stagedVersionJson) {
-    $installedVersionJson = Join-Path $InstallPath "version.json"
-    Copy-Item -LiteralPath $stagedVersionJson -Destination $installedVersionJson -Force
-    Write-Host "  Wrote $installedVersionJson" -ForegroundColor Gray
-} else {
-    # Backwards-compatible: older deploy ZIPs do not have version.json. The
-    # in-app updater shows "Current: (dev build)" in this case and still
-    # allows updates.
-    Write-Host "  (no version.json in source path; skipping)" -ForegroundColor Gray
 }
 Write-Host "  Done." -ForegroundColor Green
 
@@ -736,6 +839,24 @@ try {
     Write-Host "  Note: could not modify default user profile (may need reboot)." -ForegroundColor Gray
 }
 Write-Host "  Done." -ForegroundColor Green
+
+# --- 11. Record the installed version ------------------------------------
+# Last: the in-app updater takes a matching version.json as proof that the
+# whole install succeeded.
+# v2.1+ release packages ship a version.json alongside Install-OutlookAI.ps1.
+# Copy it into the install dir so the in-app updater knows what is installed.
+$stagedVersionJson = Join-Path $SourcePath "version.json"
+if (Test-Path $stagedVersionJson) {
+    $installedVersionJson = Join-Path $InstallPath "version.json"
+    Copy-Item -LiteralPath $stagedVersionJson -Destination $installedVersionJson -Force
+    Write-Host "  Wrote $installedVersionJson" -ForegroundColor Gray
+} else {
+    # Backwards-compatible: older deploy ZIPs do not have version.json. The
+    # in-app updater shows "Current: (dev build)" in this case and still
+    # allows updates.
+    Write-Host "  (no version.json in source path; skipping)" -ForegroundColor Gray
+}
+Remove-Item -LiteralPath $OldVersionPath, $NewVersionPath -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan

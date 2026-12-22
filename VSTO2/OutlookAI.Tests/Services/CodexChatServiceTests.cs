@@ -156,7 +156,8 @@ namespace OutlookAI.Tests.Services
         {
             Config.Model = "gpt-5.5";
             var fake = new FakeHttpMessageHandler();
-            fake.QueueSse(HttpStatusCode.OK, "data: {\"type\":\"response.output_text.done\",\"text\":\"{}\"}\n\n");
+            fake.QueueSse(HttpStatusCode.OK, "data: {\"type\":\"response.output_text.done\",\"text\":\"{}\"}\n\n"
+                + "data: {\"type\":\"response.completed\"}\n\n");
             using (var authHttp = new HttpClient(new FakeHttpMessageHandler()))
             using (var auth = new CodexAuthService(_authPath, authHttp))
             using (var chatHttp = new HttpClient(fake))

@@ -15,6 +15,7 @@ namespace OutlookAI.Services
     public sealed class OutlookToolHost : IToolHost, IDisposable
     {
         private readonly ToolDispatcher _dispatcher;
+        private readonly IOutlookSurface _surface;
 
         public OutlookToolHost(IOutlookSurface surface, bool includeWriteTools)
         {
@@ -51,7 +52,10 @@ namespace OutlookAI.Services
                     tools.Add(new OutlookSetCategoryTool());
             }
             _dispatcher = new ToolDispatcher(tools, surface);
+            _surface = surface;
         }
+
+        public void BeginTurn() => _surface?.BeginTurn();
 
         public Task<string> DispatchAsync(string toolName, string argsJson, CancellationToken ct)
             => _dispatcher.DispatchAsync(toolName, argsJson, ct);

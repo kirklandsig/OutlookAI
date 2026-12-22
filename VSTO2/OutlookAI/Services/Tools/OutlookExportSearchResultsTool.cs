@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -9,10 +10,9 @@ namespace OutlookAI.Services.Tools
 {
     /// <summary>
     /// outlook_export_search_results. Deterministic, complete (up to a
-    /// configurable ceiling) mechanical Excel export of a search. Counts the
-    /// true total, collects up to the ceiling via the fast Table-API search
-    /// path (no per-message body reads), projects the requested mechanical
-    /// columns, and reports "exported N of M". For AI-synthesized exports
+    /// configurable ceiling) mechanical Excel export of a search. One scan
+    /// collects the rows and counts the true total, so "exported N of M"
+    /// always describes the same folders and moment. For AI-synthesized exports
     /// ("summarize each email") the model must still read + accumulate; this
     /// tool only emits raw projected fields.
     /// </summary>
@@ -43,22 +43,20 @@ namespace OutlookAI.Services.Tools
                 // of differing maximum size (#12.1).
                 if (ceiling > BulkExportRowCap.Max) ceiling = BulkExportRowCap.Max;
 
-                // Two separate Outlook traversals: count first (true total M),
-                // then collect (up to the ceiling, N). On a churning mailbox a
-                // message can arrive/move/delete between the two calls, and the
-                // count path's per-folder cap (SearchFallbackBudget.CountModeCap,
-                // 5000) can differ from the search path's per-folder budget — so
-                // the reported "exported N of M" / truncated can be slightly off.
-                // Accepted by design (#12.2): a single fused traversal would lose
-                // the accurate M denominator (you'd only know M up to the
-                // ceiling). N is always <= M here because we set MaxResults to
-                // min(ceiling, total) and SearchResultProjector clamps its output
-                // globally to MaxResults (not per-folder), so the report can never
-                // claim it exported more than the total.
-                // True total (count-mode, bounded per folder).
-                var total = surface.CountMessages(args.Filter, ct);
+                args.Filter.MaxResults = ceiling;
+                args.Filter.IncludeSnippets = args.Columns.Contains("snippet");
+                args.Filter.Exhaustive = true;
+                var result = surface.SearchMessages(args.Filter, ct) ?? new SearchResult();
+                var hits = result.Messages ?? new MessageSummary[0];
+                var total = result.TotalMatches;
+
                 if (total <= 0)
                 {
+                    if (!result.Coverage.Complete)
+                    {
+                        return Task.FromResult(BuildError("search_incomplete",
+                            "Nothing was exported: no match was found, but " + result.Coverage.Describe()));
+                    }
                     return Task.FromResult(new JObject(
                         new JProperty("result_type", "no_matches"),
                         new JProperty("total_matches", 0),
@@ -66,18 +64,11 @@ namespace OutlookAI.Services.Tools
                         .ToString(Newtonsoft.Json.Formatting.None));
                 }
 
-                // Collect up to the ceiling via the normal search path.
-                args.Filter.MaxResults = Math.Min(ceiling, total);
-                var result = surface.SearchMessages(args.Filter, ct) ?? new SearchResult();
-                var hits = result.Messages ?? new MessageSummary[0];
-
                 var excelArgs = BuildExcelArgs(args, hits);
                 var saved = surface.ExportExcel(excelArgs, ct);
 
                 var exported = hits.Count;
-                var truncated = exported < total;
-
-                return Task.FromResult(new JObject(
+                var json = new JObject(
                     new JProperty("result_type", "file_saved"),
                     new JProperty("path", saved.Path ?? ""),
                     new JProperty("file_url", saved.FileUrl ?? ""),
@@ -86,8 +77,9 @@ namespace OutlookAI.Services.Tools
                     new JProperty("filename", saved.Filename ?? ""),
                     new JProperty("exported", exported),
                     new JProperty("total_matches", total),
-                    new JProperty("truncated", truncated))
-                    .ToString(Newtonsoft.Json.Formatting.None));
+                    new JProperty("truncated", exported < total || !result.Coverage.Complete));
+                result.Coverage.WriteTo(json);
+                return Task.FromResult(json.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch (OperationCanceledException)
             {
@@ -98,6 +90,10 @@ namespace OutlookAI.Services.Tools
                 return Task.FromResult(BuildError(ex.Code, ex.Message));
             }
             catch (ExportException ex)
+            {
+                return Task.FromResult(BuildError(ex.Code, ex.Message));
+            }
+            catch (MailAccessException ex)
             {
                 return Task.FromResult(BuildError(ex.Code, ex.Message));
             }

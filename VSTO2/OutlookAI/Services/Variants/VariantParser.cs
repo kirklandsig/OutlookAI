@@ -56,12 +56,15 @@ namespace OutlookAI.Services.Variants
             var list = new List<Variant>();
             foreach (var v in arr)
             {
+                // Replace with a variant without text would blank the email.
+                var body = (v as JObject)?["body"]?.ToString();
+                if (string.IsNullOrWhiteSpace(body)) continue;
                 list.Add(new Variant
                 {
                     Tone = ToneExtensions.ClosestTo((string)v["tone"]),
                     Rationale = (string)v["rationale"] ?? "",
                     Subject = (string)v["subject"] ?? "",
-                    Body = (string)v["body"] ?? "",
+                    Body = body,
                 });
             }
             return list;

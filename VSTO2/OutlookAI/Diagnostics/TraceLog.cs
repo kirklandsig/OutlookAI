@@ -28,6 +28,7 @@ namespace OutlookAI.Diagnostics
 
         static TraceLog()
         {
+            if (!IsOutlookProcess(System.Diagnostics.Process.GetCurrentProcess().ProcessName)) return;
             try
             {
                 var dir = Path.Combine(
@@ -47,6 +48,13 @@ namespace OutlookAI.Diagnostics
                 _logPath = null;
             }
         }
+
+        internal static bool Enabled => _logPath != null;
+
+        // Loading this DLL anywhere else (the test host, a script) must not
+        // truncate the log of the user's Outlook session.
+        internal static bool IsOutlookProcess(string processName)
+            => string.Equals(processName, "OUTLOOK", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Mark the current thread as the UI thread. Call once from

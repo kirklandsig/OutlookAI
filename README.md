@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/kirklandsig/OutlookAI)](https://github.com/kirklandsig/OutlookAI/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-1073%2F1073-brightgreen)](#contributing)
+[![Tests](https://img.shields.io/badge/tests-1114%2F1114-brightgreen)](#contributing)
 
 The free open-source alternative to **GPT for Outlook**, **Mailbutler**,
 **Lavender**, **Compose AI**, **OtterMail**, **Boomerang Respondable**,
@@ -73,7 +73,8 @@ Three model-callable export tools:
 - `outlook_export_search_results` exports the complete list of messages
   matching a search to Excel, not just the first page of results: it counts
   the true total, collects up to a server-set ceiling (2,000 rows by default,
-  10,000 at most), and reports how many it exported out of how many matched.
+  10,000 at most), and reports how many it exported out of how many matched,
+  and which folders it could not read.
 
 All three save to `~\Documents\OutlookAI\Reports\` (or
 `%LOCALAPPDATA%\OutlookAI\Reports\` when Documents is redirected to a network
@@ -285,8 +286,11 @@ Key components:
 - `Services/OutlookToolHost.cs` — tool catalog construction and
   per-tool admin-write gating.
 - `Services/Tools/LiveOutlookSurface.cs` — Outlook COM surface for
-  read/write/search; AdvancedSearch + iterative-folder fallback; budgeted
-  / early-stop scan policy.
+  reading and changing messages, exports and the current selection.
+- `Services/Tools/MailQueryEngine.cs`, `Services/Tools/OutlookMailReader.cs`
+  — every mailbox-wide search, count, aggregate and export: bulk folder
+  reads through Outlook's Table API, in short slices on the UI thread, with
+  unreadable folders reported instead of skipped.
 - `Services/Export/ExcelWorkbookBuilder.cs`,
   `Services/Export/ExcelCellCoercer.cs` — ClosedXML Excel construction.
 - `Services/Export/PdfRenderer.cs`,
@@ -424,6 +428,10 @@ up; delete that folder too to remove everything.
   the chat panes say where to sign in, and Settings flags the default admin
   password.
 - **v2.3.0:** Quick Tools → Clean up images → PDF.
+- **v2.3.2:** faster searches, counts and exports that say when part of the
+  mailbox could not be read; RDS sessions renew the shared sign-in one at a
+  time; cut-off answers are reported; updates check the new version before
+  replacing the old one.
 
 **Known gaps / explicit follow-ups:**
 
@@ -451,7 +459,7 @@ $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=OutlookAI d
   "VSTO2\OutlookAI.sln" /restore /p:RestorePackagesConfig=true /p:Configuration=Debug `
   /p:Platform="Any CPU" /p:ManifestCertificateThumbprint=$($cert.Thumbprint)
 
-# Test (1073 tests, all passing)
+# Test (1114 tests, all passing)
 & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" `
   "VSTO2\OutlookAI.Tests\bin\Debug\net472\OutlookAI.Tests.dll"
 

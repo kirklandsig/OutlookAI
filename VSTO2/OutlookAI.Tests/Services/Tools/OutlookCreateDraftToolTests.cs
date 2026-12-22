@@ -45,7 +45,7 @@ namespace OutlookAI.Tests.Services.Tools
         private sealed class Surface : MinimalSurface
         {
             public Func<CreateDraftArgs, CreatedDraft> OnCreate { get; set; }
-            public override CreatedDraft CreateDraft(CreateDraftArgs args) => OnCreate(args);
+            public override CreatedDraft CreateDraft(CreateDraftArgs args, CancellationToken ct = default(CancellationToken)) => OnCreate(args);
         }
     }
 }
