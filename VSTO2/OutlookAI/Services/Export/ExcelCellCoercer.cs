@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -7,6 +8,9 @@ namespace OutlookAI.Services.Export
 {
     public static class ExcelCellCoercer
     {
+        private static readonly Regex GroupedNumber = new Regex(
+            "^\\s*[+-]?[0-9]{1,3}(,[0-9]{3})+(\\.[0-9]*)?\\s*$", RegexOptions.CultureInvariant);
+
         public static object Coerce(JToken value, ExcelColumnType type)
         {
             if (IsNull(value)) return null;
@@ -43,10 +47,7 @@ namespace OutlookAI.Services.Export
             if (IsNumeric(value)) return Convert.ToDouble(((JValue)value).Value, CultureInfo.InvariantCulture);
 
             var text = ToText(value);
-            double parsed;
-            return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out parsed)
-                ? (object)parsed
-                : text;
+            return ParseNumber(text) ?? text;
         }
 
         private static object CoerceCurrency(JToken value)
@@ -56,12 +57,18 @@ namespace OutlookAI.Services.Export
             var text = ToText(value);
             var candidate = text.Trim();
             if (candidate.StartsWith("$", StringComparison.Ordinal)) candidate = candidate.Substring(1);
-            candidate = candidate.Replace(",", "");
+            return ParseNumber(candidate) ?? text;
+        }
 
+        // Commas only as thousands separators. .NET ignores where they stand,
+        // which turns "12,50" into 1250; such text stays as it was written.
+        private static object ParseNumber(string text)
+        {
+            if (text.IndexOf(',') >= 0 && !GroupedNumber.IsMatch(text)) return null;
             double parsed;
-            return double.TryParse(candidate, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)
+            return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out parsed)
                 ? (object)parsed
-                : text;
+                : null;
         }
 
         private static object CoerceBoolean(JToken value)

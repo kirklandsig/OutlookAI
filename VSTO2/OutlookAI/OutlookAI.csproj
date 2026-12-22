@@ -336,6 +336,7 @@
     <Compile Include="Services\CodexAuthService.cs" />
     <Compile Include="Services\CodexBackendException.cs" />
     <Compile Include="Services\CodexChatService.cs" />
+    <Compile Include="Services\ResponsesStream.cs" />
     <Compile Include="Services\Export\ExcelCellCoercer.cs" />
     <Compile Include="Services\Export\ExcelColumnSpec.cs" />
     <Compile Include="Services\Export\ExcelColumnType.cs" />

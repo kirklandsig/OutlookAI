@@ -717,6 +717,11 @@ namespace OutlookAI.TaskPane
 
         private bool SetEmailBody(string text)
         {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowStatus("There is no text to replace the email with.", true);
+                return false;
+            }
             try
             {
                 var inspector = Globals.ThisAddIn.Application.ActiveInspector();
