@@ -52,6 +52,7 @@ setup.exe
 # Sensitive files - NEVER commit these
 **/config.xml
 *.pfx
+*.local.json
 *.snk
 
 # Deploy folder binaries (keep scripts)
