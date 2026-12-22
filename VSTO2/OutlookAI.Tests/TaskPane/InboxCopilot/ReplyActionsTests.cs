@@ -20,6 +20,7 @@ namespace OutlookAI.Tests.TaskPane.InboxCopilot
             public readonly List<string> Written = new List<string>();
 
             public string SelectedEmail() => Selected;
+            public string ReplyGoesTo() => "Writer of " + Selected;
             public ReplySource ReadSelectedEmail() => new ReplySource { Subject = "About " + Selected, Sender = "Alice", Body = Body };
             public int OpenReplyRecipients() => OpenRecipients;
             public void Write(string text, bool toAll) => Written.Add(Selected + (toAll ? " all: " : ": ") + text);
@@ -244,6 +245,52 @@ namespace OutlookAI.Tests.TaskPane.InboxCopilot
 
             Assert.False(_actions.KeepAnswer(start, "asst_1", "About B."));
             Assert.Null(_actions.InsertAnswer("asst_1"));
+        }
+
+        [Fact]
+        public void ChatAnswer_AfterQuestionsAboutAnotherEmail_NamesTheRecipientAndAsksForACheck()
+        {
+            _actions.KeepAnswer(_actions.BeginAnswer(), "asst_1", "No, sorry. (about A)");
+            Assert.DoesNotContain("check the text", _actions.InsertAnswer("asst_1"));
+
+            // "Make it shorter", with B selected: the answer may still be about A.
+            _window.Selected = "B";
+            var start = _actions.BeginAnswer();
+            Assert.Equal("Writer of B", start.ReplyGoesTo);
+            _actions.KeepAnswer(start, "asst_2", "No. (about A)");
+            Assert.Contains("check the text", _actions.InsertAnswer("asst_2"));
+
+            _actions.ForgetAnswers();
+            _actions.KeepAnswer(_actions.BeginAnswer(), "asst_3", "Yes.");
+            Assert.DoesNotContain("check the text", _actions.InsertAnswer("asst_3"));
+        }
+
+        [Fact]
+        public void ChatAnswer_IsInsertedWithoutMarkdown()
+        {
+            _actions.KeepAnswer(_actions.BeginAnswer(), "asst_1", "Hi **Alice**,\n\nYes.");
+            _actions.InsertAnswer("asst_1");
+            Assert.Equal("A: Hi Alice,\n\nYes.", Assert.Single(_window.Written));
+        }
+
+        [Fact]
+        public async Task ANewRecording_CannotStartBeforeTheLastOneShowsItsEnd()
+        {
+            int microphones = 0, clicks = 0;
+            ReplyActions actions = null;
+            actions = new ReplyActions(_window, () => { microphones++; return DictationRecorder.Start(new FakeMicrophone { StartFails = new InvalidOperationException("in use") }); },
+                (pcm, ct) => _words.Task, (source, ct) => _reply.Task,
+                (state, message, words) => Task.CompletedTask,
+                action =>
+                {
+                    // A click that was already waiting on the UI thread.
+                    if (clicks++ == 0) _ = actions.RunAsync("dictate", "", null);
+                    action();
+                    return Task.CompletedTask;
+                });
+            await Ends(actions.RunAsync("dictate", "", null));
+            Assert.True(clicks > 0);
+            Assert.Equal(1, microphones);
         }
 
         [Fact]

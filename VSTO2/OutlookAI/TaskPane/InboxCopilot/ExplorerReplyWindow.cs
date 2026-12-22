@@ -21,6 +21,19 @@ namespace OutlookAI.TaskPane.InboxCopilot
             return mail == null ? null : _explorer.CurrentFolder.StoreID + ":" + mail.EntryID;
         }
 
+        public string ReplyGoesTo()
+        {
+            var mail = Selected();
+            return mail == null || SentByUser(mail) ? "" : mail.SentOnBehalfOfName ?? "";
+        }
+
+        // Outlook addresses a reply to your own sent email to its recipients.
+        private bool SentByUser(Outlook.MailItem mail)
+        {
+            var self = _explorer.Session.CurrentUser?.Address;
+            return !string.IsNullOrEmpty(self) && string.Equals(mail.SenderEmailAddress, self, StringComparison.OrdinalIgnoreCase);
+        }
+
         private Outlook.MailItem Selected()
         {
             var selection = _explorer.Selection;
@@ -50,11 +63,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
 
         private IEnumerable<string> Writers(Outlook.MailItem mail)
         {
-            var writers = new[] { mail.SenderEmailAddress, mail.SenderName }.Concat(People(mail.ReplyRecipients));
-            // Outlook addresses a reply to your own sent email to its recipients.
-            var self = _explorer.Session.CurrentUser?.Address;
-            return !string.IsNullOrEmpty(self) && string.Equals(mail.SenderEmailAddress, self, StringComparison.OrdinalIgnoreCase)
-                ? writers.Concat(People(mail.Recipients)) : writers;
+            var writers = new[] { mail.SenderEmailAddress, mail.SenderName, mail.SentOnBehalfOfName }.Concat(People(mail.ReplyRecipients));
+            return SentByUser(mail) ? writers.Concat(People(mail.Recipients)) : writers;
         }
 
         private static IEnumerable<string> People(Outlook.Recipients recipients)

@@ -87,6 +87,8 @@ namespace OutlookAI.Tests
         // Written by installers up to v2.2.0 and kept by every update since.
         [InlineData("gpt-realtime-1.5", "gpt-transcribe")]
         [InlineData(" gpt-realtime-2 ", "gpt-transcribe")]
+        [InlineData("gpt-realtime-mini", "gpt-transcribe")]
+        [InlineData("gpt-realtime-whisper", "gpt-realtime-whisper")]
         [InlineData(" gpt-live-transcribe ", "gpt-live-transcribe")]
         public void LoadConfigFromPaths_VoiceModel_OnlyTakesOnesThatTranscribe(string configured, string expected)
         {

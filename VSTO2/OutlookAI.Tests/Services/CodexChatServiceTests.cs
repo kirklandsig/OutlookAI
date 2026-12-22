@@ -82,6 +82,24 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
+        public async Task Dictation_CancelledWhileConnecting_IsACancellation()
+        {
+            // Accepts the connection and never answers.
+            var silent = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            silent.Start();
+            try
+            {
+                var url = "ws://127.0.0.1:" + ((IPEndPoint)silent.LocalEndpoint).Port;
+                using (var auth = new CodexAuthService(_authPath))
+                using (var voice = new RealtimeVoiceService(auth, url))
+                using (var cts = new CancellationTokenSource(300))
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                        () => voice.TranscribeAsync(new byte[RealtimeVoiceService.SampleRate], cts.Token));
+            }
+            finally { silent.Stop(); }
+        }
+
+        [Fact]
         public async Task NativeReply_ThatIsCutOff_IsAnError()
         {
             var fake = new FakeHttpMessageHandler();

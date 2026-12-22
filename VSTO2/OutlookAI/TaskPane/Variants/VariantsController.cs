@@ -26,8 +26,8 @@ namespace OutlookAI.TaskPane.Variants
         private readonly CodexChatService _chat;
         private readonly IToolHost _toolHost;
         private readonly LiveOutlookSurface _surface;
-        private readonly Func<string, bool> _insertCallback;   // body -> success
-        private readonly Func<string, bool> _replaceCallback;  // body -> success
+        private readonly Func<string, string> _insertCallback;   // body -> why it failed, or null
+        private readonly Func<string, string> _replaceCallback;  // body -> why it failed, or null
         private readonly VariantStore _store = new VariantStore();
         private readonly VariantParser _parser = new VariantParser();
 
@@ -50,8 +50,8 @@ namespace OutlookAI.TaskPane.Variants
             CodexChatService chat,
             IToolHost toolHost,
             LiveOutlookSurface surface,
-            Func<string, bool> insertCallback,
-            Func<string, bool> replaceCallback)
+            Func<string, string> insertCallback,
+            Func<string, string> replaceCallback)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _chat = chat ?? throw new ArgumentNullException(nameof(chat));
@@ -472,10 +472,8 @@ namespace OutlookAI.TaskPane.Variants
             };
             btnInsert.Click += (s, e) =>
             {
-                if (_insertCallback?.Invoke(variant.Body ?? "") ?? false)
-                {
-                    SetStatus("Inserted variant: " + variant.Tone, false);
-                }
+                var problem = _insertCallback(variant.Body ?? "");
+                SetStatus(problem ?? "Inserted variant: " + variant.Tone, problem != null);
             };
 
             var btnReplace = new Button
@@ -488,10 +486,8 @@ namespace OutlookAI.TaskPane.Variants
             };
             btnReplace.Click += (s, e) =>
             {
-                if (_replaceCallback?.Invoke(variant.Body ?? "") ?? false)
-                {
-                    SetStatus("Replaced body with variant: " + variant.Tone, false);
-                }
+                var problem = _replaceCallback(variant.Body ?? "");
+                SetStatus(problem ?? "Replaced body with variant: " + variant.Tone, problem != null);
             };
 
             var btnRegen = new Button

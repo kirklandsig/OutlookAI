@@ -1,4 +1,5 @@
 using System.Text;
+using OutlookAI.Services.Chat;
 using OutlookAI.Services.Tools;
 
 namespace OutlookAI.TaskPane.InboxCopilot
@@ -75,6 +76,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
             sb.AppendLine("- After search, call outlook_read_message on the best-matching id to");
             sb.AppendLine("  get the full body before answering.");
             sb.AppendLine();
+            sb.AppendLine(MarkdownText.EmailTextRule);
             sb.AppendLine("Reply concisely; the user is busy.");
             return sb.ToString();
         }

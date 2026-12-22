@@ -24,6 +24,7 @@ namespace OutlookAI.Services
             new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly object _sync = new object();
         private Timer _lastBuffer;
+        private Timer _limit;
         private bool _stopping;
         private bool _discard;
         private bool _finished;
@@ -49,12 +50,16 @@ namespace OutlookAI.Services
             });
         }
 
-        internal static DictationRecorder Start(IWaveIn device)
+        internal static DictationRecorder Start(IWaveIn device, int limitMs = (MaxSeconds + 1) * 1000)
         {
             var recorder = new DictationRecorder(device);
             try
             {
                 device.StartRecording();
+                // The audio can't show the limit when the device stalls, such as
+                // a remote session's microphone after a disconnect.
+                lock (recorder._sync)
+                    if (!recorder._finished) recorder._limit = new Timer(_ => recorder.Stop(), null, limitMs, Timeout.Infinite);
                 return recorder;
             }
             catch
@@ -68,7 +73,7 @@ namespace OutlookAI.Services
         {
             lock (_sync)
             {
-                if (_stopping) return;
+                if (_stopping || _finished) return;
                 _stopping = true;
                 // A device that never reports back must not leave the caller waiting.
                 _lastBuffer = new Timer(_ => Finish(null), null, LastBufferMs, Timeout.Infinite);
@@ -114,6 +119,7 @@ namespace OutlookAI.Services
                 audio = _audio.ToArray();
                 _audio.Dispose();
                 _lastBuffer?.Dispose();
+                _limit?.Dispose();
             }
             _device.DataAvailable -= OnData;
             _device.RecordingStopped -= OnStopped;

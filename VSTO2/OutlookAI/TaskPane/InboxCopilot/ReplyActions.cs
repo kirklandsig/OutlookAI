@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using OutlookAI.Services;
+using OutlookAI.Services.Chat;
 
 namespace OutlookAI.TaskPane.InboxCopilot
 {
@@ -22,6 +23,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
     {
         /// <summary>Identifies the selected email; null unless it is one received email.</summary>
         string SelectedEmail();
+        /// <summary>Who a reply to the selected email goes to; "" when that isn't one person.</summary>
+        string ReplyGoesTo();
         ReplySource ReadSelectedEmail();
         /// <summary>The recipients of the open inline reply to the selected email, or 0 without one.</summary>
         int OpenReplyRecipients();
@@ -50,7 +53,17 @@ namespace OutlookAI.TaskPane.InboxCopilot
         internal sealed class AnswerStart
         {
             public string Email;
+            public string ReplyGoesTo;
             public int Selections;
+            /// <summary>Earlier questions in this chat were asked with another email selected.</summary>
+            public bool MixedChat;
+        }
+
+        private sealed class Answer
+        {
+            public string Email;
+            public string Text;
+            public bool MixedChat;
         }
 
         private readonly IReplyWindow _window;
@@ -60,8 +73,8 @@ namespace OutlookAI.TaskPane.InboxCopilot
         private readonly Func<string, string, string, Task> _status;
         private readonly Func<Action, Task> _onUi;
 
-        private readonly Dictionary<string, KeyValuePair<string, string>> _answers =
-            new Dictionary<string, KeyValuePair<string, string>>();
+        private readonly Dictionary<string, Answer> _answers = new Dictionary<string, Answer>();
+        private readonly HashSet<string> _askedAbout = new HashSet<string>();
         private CancellationTokenSource _cts;
         private DictationRecorder _recorder;
         private Request _afterRecording;
@@ -106,7 +119,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
 
             _hidden = false;
             var cts = _cts = new CancellationTokenSource();
-            string end = "idle", message;
+            string end = "idle", message = null;
             try
             {
                 if (request == null)
@@ -139,12 +152,24 @@ namespace OutlookAI.TaskPane.InboxCopilot
             }
             finally
             {
+                await EndAsync(cts, end, message).ConfigureAwait(false);
+            }
+        }
+
+        // In one step on the UI thread: a click in between would start a
+        // recording and then have this run's status shown over it.
+        private async Task EndAsync(CancellationTokenSource cts, string end, string message)
+        {
+            Task shown = null;
+            await _onUi(() =>
+            {
                 _recorder = null;
                 _afterRecording = null;
                 _cts = null;
                 cts.Dispose();
-            }
-            await _status(end, message, "").ConfigureAwait(false);
+                if (message != null) shown = _status(end, message, "");
+            }).ConfigureAwait(false);
+            if (shown != null) await shown.ConfigureAwait(false);
         }
 
         private async Task<string> DictateAsync(CancellationTokenSource cts)
@@ -210,7 +235,11 @@ namespace OutlookAI.TaskPane.InboxCopilot
         public AnswerStart BeginAnswer()
         {
             OnSelectionChanged();
-            return new AnswerStart { Email = _selected, Selections = _selections };
+            _askedAbout.Add(_selected ?? "");
+            string to = "";
+            try { to = _window.ReplyGoesTo(); }
+            catch (Exception) { /* only a label */ }
+            return new AnswerStart { Email = _selected, ReplyGoesTo = to, Selections = _selections, MixedChat = _askedAbout.Count > 1 };
         }
 
         /// <summary>
@@ -222,7 +251,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
         {
             OnSelectionChanged();
             if (start.Email == null || start.Selections != _selections || string.IsNullOrWhiteSpace(text)) return false;
-            _answers[id] = new KeyValuePair<string, string>(start.Email, text);
+            _answers[id] = new Answer { Email = start.Email, Text = MarkdownText.ToPlain(text), MixedChat = start.MixedChat };
             return true;
         }
 
@@ -230,14 +259,18 @@ namespace OutlookAI.TaskPane.InboxCopilot
         public string InsertAnswer(string id)
         {
             if (Busy || id == null || !_answers.TryGetValue(id, out var answer)) return null;
-            if (SelectedEmail() != answer.Key)
+            if (SelectedEmail() != answer.Email)
                 throw new InvalidOperationException("Select the email this answer was written for, then insert it.");
-            var message = Write(answer.Value, toAll: false);
+            var message = Write(answer.Text, toAll: false);
             _answers.Remove(id);
-            return message;
+            return answer.MixedChat ? message + " This chat was also about other emails, so check the text." : message;
         }
 
-        public void ForgetAnswers() => _answers.Clear();
+        public void ForgetAnswers()
+        {
+            _answers.Clear();
+            _askedAbout.Clear();
+        }
 
         public void OnSelectionChanged()
         {

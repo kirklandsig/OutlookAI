@@ -451,7 +451,10 @@
       if (opts.canInsert && !opts.error && !opts.stopped && !entry.insertButton) {
         var insert = elt('button', 'btn insert-reply');
         insert.type = 'button';
-        insert.textContent = $actions.hidden ? 'Insert into message' : 'Insert into reply';
+        // Names who gets it: the chat may have been about another email before.
+        var to = opts.replyGoesTo || '';
+        insert.textContent = $actions.hidden ? 'Insert into message' : 'Insert into reply' +
+          (to ? ' to ' + (to.length > 28 ? to.slice(0, 27) + '\u2026' : to) : '');
         insert.title = $actions.hidden ? 'Insert above your draft' :
           'Insert in the open reply or open a reply to the original sender';
         insert.addEventListener('click', function() {

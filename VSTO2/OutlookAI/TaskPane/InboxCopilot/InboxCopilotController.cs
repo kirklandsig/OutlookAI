@@ -383,6 +383,7 @@ namespace OutlookAI.TaskPane.InboxCopilot
                         () => canInsert = _replies.KeepAnswer(answerStart, assistantId, result.FinalAssistantText), CancellationToken.None);
                 var opts = new JObject(
                     new JProperty("canInsert", canInsert),
+                    new JProperty("replyGoesTo", answerStart.ReplyGoesTo),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),
                     new JProperty("error", result.StopReason == StopReason.Error));
                 await RunScript("outlookai.finalizeAssistantMessage(" + JsString(assistantId) + ", " +

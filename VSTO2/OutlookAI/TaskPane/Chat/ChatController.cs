@@ -30,7 +30,7 @@ namespace OutlookAI.TaskPane.Chat
         private readonly ConversationStore _store;
         private readonly Func<string> _composerSystemPrompt;
         private readonly ExportBridge _exportBridge;
-        private readonly Func<string, bool> _insert;
+        private readonly Func<string, string> _insert;   // text -> why it failed, or null
         private readonly System.Collections.Generic.Dictionary<string, string> _replies =
             new System.Collections.Generic.Dictionary<string, string>();
 
@@ -47,7 +47,7 @@ namespace OutlookAI.TaskPane.Chat
             CodexChatService chat,
             IToolHost toolHost,
             LiveOutlookSurface surface,
-            ConversationStore store, Func<string, bool> insert = null)
+            ConversationStore store, Func<string, string> insert = null)
         {
             _insert = insert;
             _hostContainer = hostContainer ?? throw new ArgumentNullException(nameof(hostContainer));
@@ -63,8 +63,8 @@ namespace OutlookAI.TaskPane.Chat
                 "You are an AI assistant embedded in Microsoft Outlook's compose window. "
                 + "Help the user understand, draft, and revise the email in front of them. "
                 + "You have mailbox tools available for context (read other messages, search, "
-                + "list folders). Prefer one focused tool call over many. Reply concisely; "
-                + "the user is busy.";
+                + "list folders). Prefer one focused tool call over many. "
+                + MarkdownText.EmailTextRule + " Reply concisely; the user is busy.";
             Config.AiSettingsChanged += OnAiSettingsChanged;
         }
 
@@ -145,12 +145,13 @@ namespace OutlookAI.TaskPane.Chat
                     if (!_isDisposed && !_turnInFlight && _hostContainer.Visible && id != null &&
                         _replies.TryGetValue(id, out string body) && _insert != null)
                     {
-                        if (_insert(body))
+                        var problem = _insert(body);
+                        if (problem == null)
                         {
                             _replies.Remove(id);
                             _ = RunScript("outlookai.replyInserted(" + JsString(id) + ");");
                         }
-                        else _ = RunScript("outlookai.showError('Open an editable Outlook message first.');");
+                        else _ = RunScript("outlookai.showError(" + JsString(problem) + ");");
                     }
                     return;
                 }
@@ -313,7 +314,7 @@ namespace OutlookAI.TaskPane.Chat
 
                 bool canInsert = _insert != null && result.StopReason == StopReason.Completed &&
                     !string.IsNullOrWhiteSpace(result.FinalAssistantText);
-                if (canInsert) _replies[assistantId] = result.FinalAssistantText;
+                if (canInsert) _replies[assistantId] = MarkdownText.ToPlain(result.FinalAssistantText);
                 var opts = new JObject(
                     new JProperty("canInsert", canInsert),
                     new JProperty("stopped", result.StopReason == StopReason.Cancelled),

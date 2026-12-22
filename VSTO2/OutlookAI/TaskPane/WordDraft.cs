@@ -40,7 +40,8 @@ namespace OutlookAI.TaskPane
                 own.MoveEndWhile(Blank, WdBackward);
                 // Empty, this range still touches what follows: the signature's
                 // table, or the character a Delete would take.
-                while (own.End > own.Start && (int)own.Tables.Count > 0) own.Tables[1].Delete();
+                for (int tables = own.End > own.Start ? (int)own.Tables.Count : 0; tables > 0; tables--)
+                    own.Tables[1].Delete();
                 bool nothingLeft = own.End == own.Start;
                 if (!nothingLeft) own.Delete();
                 Insert(document, Paragraphs(text) + (nothingLeft ? "\r\r" : ""));
@@ -83,9 +84,19 @@ namespace OutlookAI.TaskPane
         private static void Edit(dynamic document, Action change)
         {
             var undo = document.Application.UndoRecord;
+            // Tracked, replaced text would stay in the email, struck out.
+            bool tracked = document.TrackRevisions;
             undo.StartCustomRecord("OutlookAI");
-            try { change(); }
-            finally { undo.EndCustomRecord(); }
+            try
+            {
+                document.TrackRevisions = false;
+                change();
+            }
+            finally
+            {
+                document.TrackRevisions = tracked;
+                undo.EndCustomRecord();
+            }
         }
     }
 }

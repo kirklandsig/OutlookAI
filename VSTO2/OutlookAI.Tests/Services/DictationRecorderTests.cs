@@ -66,6 +66,17 @@ namespace OutlookAI.Tests.Services
         }
 
         [Fact]
+        public async Task TimeLimit_AlsoEndsARecordingWhoseDeviceStalls()
+        {
+            var recorder = DictationRecorder.Start(_mic, limitMs: 50);
+            _mic.Hear(1, 2);
+
+            Assert.Same(recorder.Completion, await Task.WhenAny(recorder.Completion, Task.Delay(10000)));
+            Assert.Equal(new byte[] { 1, 2 }, await recorder.Completion);
+            Assert.False(_mic.Recording);
+        }
+
+        [Fact]
         public async Task ADeviceThatStopsByItself_IsAnError()
         {
             var recorder = DictationRecorder.Start(_mic);

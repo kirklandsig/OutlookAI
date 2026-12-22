@@ -331,6 +331,12 @@ namespace OutlookAI
             ModelsNamedInConfig = values.ModelsNamed.AsReadOnly();
         }
 
+        // gpt-realtime-whisper is the exception: it does transcribe.
+        private static bool IsConversationModel(string model)
+            => model.StartsWith("gpt-realtime", StringComparison.OrdinalIgnoreCase)
+                && model.IndexOf("whisper", StringComparison.OrdinalIgnoreCase) < 0
+                && model.IndexOf("transcribe", StringComparison.OrdinalIgnoreCase) < 0;
+
         // False when the file may exist but couldn't be read. Only "not found"
         // counts as no file: File.Exists also says false when access is denied.
         private static bool LoadFromFile(string filePath, Values values, bool allowServerFields)
@@ -426,7 +432,7 @@ namespace OutlookAI
                 // Installers up to v2.2.0 wrote a conversation model (gpt-realtime-1.5)
                 // here and updates keep the file; it can't transcribe.
                 if (voiceModel != null && !string.IsNullOrWhiteSpace(voiceModel.Value)
-                    && !voiceModel.Value.Trim().StartsWith("gpt-realtime", StringComparison.OrdinalIgnoreCase))
+                    && !IsConversationModel(voiceModel.Value.Trim()))
                 {
                     values.VoiceModel = voiceModel.Value.Trim();
                 }

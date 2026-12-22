@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/kirklandsig/OutlookAI)](https://github.com/kirklandsig/OutlookAI/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-1152%2F1152-brightgreen)](#contributing)
+[![Tests](https://img.shields.io/badge/tests-1170%2F1170-brightgreen)](#contributing)
 
 The free open-source alternative to **GPT for Outlook**, **Mailbutler**,
 **Lavender**, **Compose AI**, **OtterMail**, **Boomerang Respondable**,
@@ -129,8 +129,8 @@ microphone and speak. Then:
 
 The reply opens in Outlook for you to review and send. With a reply already
 open in the reading pane, the button is **Draft in current reply**: the text
-goes above what you wrote, and the recipients stay as they are. An open
-forward is never touched; the reply opens in its own window.
+goes above what you wrote, and the recipients stay as they are. With a
+forward to someone else open, the reply opens in its own window.
 
 Instructions can be in another language than the email. The reply follows the
 language of the email unless you ask for a different one. These buttons work
@@ -139,8 +139,10 @@ subject, up to 24,000 characters of the email and your instructions, and give
 the model no tools.
 
 A finished chat answer has **Insert into reply** (Inbox Copilot) or **Insert
-into message** (compose). In Inbox Copilot it goes only to the email that was
-selected the whole time the answer was written.
+into message** (compose). In Inbox Copilot the button names who the reply
+goes to, and works only for the email that was selected the whole time the
+answer was written. If the chat was also about other emails, it asks you to
+check the text.
 
 Recording stops after two minutes. Hiding or closing the pane, or leaving the
 Actions tab in a compose window, turns the microphone off and discards the
@@ -157,7 +159,9 @@ sign-in, as 24 kHz mono PCM16. The model is `gpt-transcribe`; `VoiceModel` in
 edit buttons such as Proofread and Shorten, work on what you wrote yourself.
 The signature, its images and the quoted email stay as they are, and one
 Ctrl+Z undoes the change. If Outlook doesn't mark where the quoted email
-starts, Replace changes nothing and says so.
+starts, Replace changes nothing and says so. In a new email, a signature that
+Outlook didn't add itself (pasted, or from another add-in) counts as your
+text, and Replace replaces it too.
 
 ### ⚙️ Settings
 
@@ -501,7 +505,7 @@ $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=OutlookAI d
   "VSTO2\OutlookAI.sln" /restore /p:RestorePackagesConfig=true /p:Configuration=Debug `
   /p:Platform="Any CPU" /p:ManifestCertificateThumbprint=$($cert.Thumbprint)
 
-# Test (1152 tests, all passing)
+# Test (1170 tests, all passing)
 & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\TestWindow\vstest.console.exe" `
   "VSTO2\OutlookAI.Tests\bin\Debug\net472\OutlookAI.Tests.dll"
 

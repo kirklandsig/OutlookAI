@@ -317,14 +317,13 @@ namespace OutlookAI.TaskPane
                 message = ex.Message;
                 failed = true;
             }
-            finally
+            // In one step: a click in between would start a recording that this
+            // run's status then hides.
+            OnUiIfOpen(() =>
             {
                 _recorder = null;
                 _dictation = null;
                 dictation.Dispose();
-            }
-            OnUiIfOpen(() =>
-            {
                 ResetMicButton();
                 SetUIEnabled(true);
                 ShowStatus(message, failed);
@@ -352,7 +351,7 @@ namespace OutlookAI.TaskPane
         {
             try
             {
-                if (!IsDisposed && !Disposing) InvokeOnUI(action);
+                if (!IsDisposed && !Disposing) InvokeOnUI(() => { if (!IsDisposed) action(); });
             }
             catch (Exception ex) when (ex is ObjectDisposedException || ex is InvalidOperationException)
             {
@@ -469,7 +468,7 @@ namespace OutlookAI.TaskPane
 
                 _lastResult = turnResult.FinalAssistantText ?? "";
 
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     txtResult.Text = _lastResult;
                     panelResult.Visible = !string.IsNullOrEmpty(_lastResult);
@@ -499,7 +498,7 @@ namespace OutlookAI.TaskPane
             }
             catch (OperationCanceledException)
             {
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     ShowStatus("Cancelled.", false);
                     SetUIEnabled(true);
@@ -508,7 +507,7 @@ namespace OutlookAI.TaskPane
             }
             catch (Exception ex)
             {
-                InvokeOnUI(() =>
+                OnUiIfOpen(() =>
                 {
                     string msg = ex.InnerException != null ? ex.InnerException.Message : ex.Message;
                     ShowStatus("Error - see details.", true);
@@ -564,7 +563,7 @@ namespace OutlookAI.TaskPane
             _toolStripLines.Add(line);
             // Keep the strip bounded so it doesn't bloat past its 60-px height.
             while (_toolStripLines.Count > 6) _toolStripLines.RemoveAt(0);
-            InvokeOnUI(() =>
+            OnUiIfOpen(() =>
             {
                 _lblToolStrip.Text = string.Join("\r\n", _toolStripLines);
                 _lblToolStrip.Visible = _toolStripLines.Count > 0;
@@ -611,22 +610,22 @@ namespace OutlookAI.TaskPane
 
         private void btnInsert_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrEmpty(_lastResult) && InsertEmailBody(_lastResult))
-            {
-                panelResult.Visible = false;
-                txtDraftPrompt.Text = "";
-                ShowStatus("Draft inserted!", false);
-            }
+            if (!string.IsNullOrEmpty(_lastResult)) ShowEdited(InsertEmailBody(_lastResult), "Draft inserted!");
         }
 
         private void btnReplace_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrEmpty(_lastResult) && SetEmailBody(_lastResult))
+            if (!string.IsNullOrEmpty(_lastResult)) ShowEdited(SetEmailBody(_lastResult), "Email replaced!");
+        }
+
+        private void ShowEdited(string problem, string done)
+        {
+            if (problem == null)
             {
                 panelResult.Visible = false;
                 txtDraftPrompt.Text = "";
-                ShowStatus("Email replaced!", false);
             }
+            ShowStatus(problem ?? done, problem != null);
         }
 
         private void btnDiscard_Click(object sender, EventArgs e)
@@ -677,39 +676,32 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        private bool InsertEmailBody(string text) => EditDraft(mail =>
+        // Both return why the email wasn't changed, or null.
+        private string InsertEmailBody(string text) => EditDraft(mail =>
         {
             WordDraft.InsertAtStart(_inspector.WordEditor, text);
             return null;
         });
 
-        private bool SetEmailBody(string text)
+        private string SetEmailBody(string text)
         {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                ShowStatus("There is no text to replace the email with.", true);
-                return false;
-            }
+            if (string.IsNullOrWhiteSpace(text)) return "There is no text to replace the email with.";
             return EditDraft(mail => (bool)WordDraft.ReplaceOwnText(_inspector.WordEditor, AnswersAnEmail(mail), text) ? null
                 : "Outlook doesn't show where the quoted email starts, so nothing was replaced. Use Insert instead.");
         }
 
-        // The edit returns why it wasn't made, or null.
-        private bool EditDraft(Func<Outlook.MailItem, string> edit)
+        private string EditDraft(Func<Outlook.MailItem, string> edit)
         {
-            string problem;
             try
             {
                 var mail = Draft();
-                problem = mail == null ? "This window has no email that can be edited." : edit(mail);
+                return mail == null ? "This window has no email that can be edited." : edit(mail);
             }
             catch (Exception ex)
             {
                 TraceLog.Write("EditDraft error: " + ex, "AITaskPane");
-                problem = "Could not update the email: " + ex.Message;
+                return "Could not update the email: " + ex.Message;
             }
-            if (problem != null) ShowStatus(problem, true);
-            return problem == null;
         }
 
         private void ShowStatus(string message, bool isError)
@@ -754,6 +746,7 @@ namespace OutlookAI.TaskPane
         partial void DisposeCustomResources()
         {
             CancelDictation();
+            try { _activeCts?.Cancel(); } catch { }
             try { _chatController?.Dispose(); } catch { }
             try { _variantsController?.Dispose(); } catch { }
         }

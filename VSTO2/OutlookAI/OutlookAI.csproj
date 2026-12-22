@@ -384,6 +384,7 @@
     <Compile Include="Services\QuickTools\PixelBuffer.cs" />
     <Compile Include="Services\QuickTools\QuickToolsRunFolder.cs" />
     <Compile Include="Services\QuickTools\ReviewPage.cs" />
+    <Compile Include="Services\Chat\MarkdownText.cs" />
     <Compile Include="Services\DictationRecorder.cs" />
     <Compile Include="Services\RealtimeVoiceService.cs" />
     <Compile Include="Services\ToolDispatcher.cs" />

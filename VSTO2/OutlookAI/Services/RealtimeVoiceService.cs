@@ -15,9 +15,13 @@ namespace OutlookAI.Services
         public const int SampleRate = 24000;
         private const int AudioChunkBytes = 16 * 1024;
         private readonly CodexAuthService _auth;
+        private readonly string _baseUrl;
 
-        public RealtimeVoiceService(CodexAuthService auth)
+        public RealtimeVoiceService(CodexAuthService auth) : this(auth, RealtimeBaseUrl) { }
+
+        internal RealtimeVoiceService(CodexAuthService auth, string baseUrl)
         {
+            _baseUrl = baseUrl;
             _auth = auth ?? throw new ArgumentNullException(nameof(auth));
         }
 
@@ -34,7 +38,7 @@ namespace OutlookAI.Services
                 try
                 {
                     timeout.CancelAfter(TimeSpan.FromSeconds(20));
-                    await ws.ConnectAsync(new Uri(RealtimeBaseUrl + "?intent=transcription"), ct).ConfigureAwait(false);
+                    await ws.ConnectAsync(new Uri(_baseUrl + "?intent=transcription"), ct).ConfigureAwait(false);
                     await SendAsync(ws, SessionUpdate(Config.VoiceModel), ct).ConfigureAwait(false);
                     // Confirm the format and manual turn detection before sending any audio.
                     await WaitForAsync(ws, "session.updated", ct).ConfigureAwait(false);
@@ -52,8 +56,10 @@ namespace OutlookAI.Services
                     if (words.Length == 0) throw new InvalidOperationException("No speech detected. Please try again.");
                     return words;
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception) when (ct.IsCancellationRequested)
                 {
+                    // .NET Framework reports a cancelled connect as a WebSocketException.
+                    cancellationToken.ThrowIfCancellationRequested();
                     throw new TimeoutException("Transcription timed out. Please try again.");
                 }
                 finally

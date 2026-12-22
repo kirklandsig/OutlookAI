@@ -197,9 +197,10 @@ Settings dialog doesn't show:
   CodexAuthPath              where the shared ChatGPT sign-in is stored
                              (default C:\ProgramData\OutlookAI\auth.json)
   VoiceModel                 the voice transcription model
-                             (default gpt-transcribe; an older
-                             gpt-realtime-... value counts as the default,
-                             since those models can't transcribe)
+                             (default gpt-transcribe; the older
+                             gpt-realtime-1.5 and other conversation
+                             models can't transcribe and count as the
+                             default)
   MaxBulkExportRows          the most messages one complete-list Excel
                              export collects (default 2000, at most 10000)
   ModelCatalogClientVersion  the Codex version the model list request
