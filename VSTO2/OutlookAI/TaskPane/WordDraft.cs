@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace OutlookAI.TaskPane
 {
@@ -14,6 +15,7 @@ namespace OutlookAI.TaskPane
         private const string Blank = " \r\n\t\v\u00a0";
         private const int WdBackward = -1073741823;
         private const int WdWithInTable = 12;
+        private const int CommandNotAvailable = unchecked((int)0x800A11FD);
 
         /// <summary>The user's own text, or null when a reply's quoted thread isn't marked.</summary>
         public static string OwnText(dynamic document, bool answersAnEmail)
@@ -85,16 +87,23 @@ namespace OutlookAI.TaskPane
         {
             var undo = document.Application.UndoRecord;
             // Tracked, replaced text would stay in the email, struck out.
-            bool tracked = document.TrackRevisions;
+            bool tracked;
+            try { tracked = document.TrackRevisions; }
+            catch (COMException ex) when (ex.ErrorCode == CommandNotAvailable)
+            {
+                // Plain-text Outlook editors reject even reading TrackRevisions.
+                // They support range edits and undo, but neither tracking accessor.
+                tracked = false;
+            }
             undo.StartCustomRecord("OutlookAI");
             try
             {
-                document.TrackRevisions = false;
-                change();
+                if (tracked) document.TrackRevisions = false;
+                try { change(); }
+                finally { if (tracked) document.TrackRevisions = true; }
             }
             finally
             {
-                document.TrackRevisions = tracked;
                 undo.EndCustomRecord();
             }
         }
